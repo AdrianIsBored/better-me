@@ -1,0 +1,108 @@
+diff --git a/node_modules/expo-widgets/ios/Widgets/TimelineProvider.swift b/node_modules/expo-widgets/ios/Widgets/TimelineProvider.swift
+index f339d98..cd48201 100644
+--- a/node_modules/expo-widgets/ios/Widgets/TimelineProvider.swift
++++ b/node_modules/expo-widgets/ios/Widgets/TimelineProvider.swift
+@@ -8,8 +8,8 @@ public struct WidgetsTimelineProvider: TimelineProvider {
+   public func getSnapshot(
+     in context: Context, completion: @escaping @Sendable (WidgetsTimelineEntry) -> Void
+   ) {
+-    let groupIdentifier =
+-      Bundle.main.object(forInfoDictionaryKey: "ExpoWidgetsAppGroupIdentifier") as? String
++    // [better-me patch] use the runtime-resolved App Group
++    let groupIdentifier = WidgetsStorage.appGroupIdentifier
+     guard let groupIdentifier else {
+       completion(WidgetsTimelineEntry(date: Date(), name: name, props: WidgetsLayoutRegistry.initialProps(for: name), entryIndex: nil))
+       return
+@@ -23,8 +23,8 @@ public struct WidgetsTimelineProvider: TimelineProvider {
+     in context: Context,
+     completion: @escaping @Sendable (Timeline<WidgetsTimelineEntry>) -> Void
+   ) {
+-    let groupIdentifier =
+-      Bundle.main.object(forInfoDictionaryKey: "ExpoWidgetsAppGroupIdentifier") as? String
++    // [better-me patch] use the runtime-resolved App Group
++    let groupIdentifier = WidgetsStorage.appGroupIdentifier
+     guard let groupIdentifier else {
+       fatalError("Could not get the app group identifier from Info.plist")
+     }
+diff --git a/node_modules/expo-widgets/ios/WidgetsModule.swift b/node_modules/expo-widgets/ios/WidgetsModule.swift
+index 285136b..af1b47b 100644
+--- a/node_modules/expo-widgets/ios/WidgetsModule.swift
++++ b/node_modules/expo-widgets/ios/WidgetsModule.swift
+@@ -45,6 +45,19 @@ public final class WidgetsModule: Module {
+       pushToStartTokenObserverTask = nil
+     }
+ 
++    // [better-me patch] diagnostics
++    Constant("appGroupDiagnostics") { () -> [String: Any] in
++      let groups = WidgetsStorage.provisionedAppGroups()
++      return [
++        "configured": WidgetsStorage.configuredAppGroupIdentifier ?? "",
++        "resolved": WidgetsStorage.appGroupIdentifier ?? "",
++        "resolvedHasContainer": WidgetsStorage.appGroupIdentifier.map(WidgetsStorage.hasContainer) ?? false,
++        "provisioned": groups,
++        "provisionedWithContainer": groups.filter(WidgetsStorage.hasContainer),
++        "bundleId": Bundle.main.bundleIdentifier ?? ""
++      ]
++    }
++
+     Constant("widgetsDirectory") { () -> String? in
+       guard let appGroupIdentifier = WidgetsStorage.appGroupIdentifier,
+             let containerUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier) else {
+diff --git a/node_modules/expo-widgets/ios/WidgetsStorage.swift b/node_modules/expo-widgets/ios/WidgetsStorage.swift
+index 86f9d6c..f5dd87d 100644
+--- a/node_modules/expo-widgets/ios/WidgetsStorage.swift
++++ b/node_modules/expo-widgets/ios/WidgetsStorage.swift
+@@ -1,7 +1,52 @@
++import Foundation
++
+ public enum WidgetsStorage {
+-  public static var appGroupIdentifier: String? = Bundle.main.object(forInfoDictionaryKey: "ExpoWidgetsAppGroupIdentifier") as? String
++  // [better-me patch] Resolve the App Group at runtime instead of trusting Info.plist blindly.
++  // Sideloading tools that sign with a free Apple ID (Sideloadly, SideStore, AltStore) may register
++  // the group under a different name, in which case the configured group has no container and
++  // UserDefaults(suiteName:) silently falls back to private, unshared storage.
++  public static var appGroupIdentifier: String? = resolveAppGroupIdentifier()
+   static let defaults = UserDefaults(suiteName: appGroupIdentifier)
+ 
++  public static var configuredAppGroupIdentifier: String? {
++    Bundle.main.object(forInfoDictionaryKey: "ExpoWidgetsAppGroupIdentifier") as? String
++  }
++
++  static func hasContainer(_ group: String) -> Bool {
++    FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) != nil
++  }
++
++  static func resolveAppGroupIdentifier() -> String? {
++    let configured = configuredAppGroupIdentifier
++    if let configured, hasContainer(configured) {
++      return configured
++    }
++    // AltStore/SideStore write the real group names here.
++    var candidates = (Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String]) ?? []
++    candidates += provisionedAppGroups()
++    let usable = candidates.filter(hasContainer)
++    if let configured, let match = usable.first(where: { $0.hasPrefix(configured) || $0.contains(configured.replacingOccurrences(of: "group.", with: "")) }) {
++      return match
++    }
++    return usable.first ?? configured
++  }
++
++  /// App groups listed in this bundle's embedded provisioning profile (works in the app and the widget extension).
++  public static func provisionedAppGroups() -> [String] {
++    guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
++          let data = try? Data(contentsOf: url),
++          let text = String(data: data, encoding: .isoLatin1),
++          let start = text.range(of: "<?xml"),
++          let end = text.range(of: "</plist>", range: start.upperBound..<text.endIndex),
++          let plistData = String(text[start.lowerBound..<end.upperBound]).data(using: .isoLatin1),
++          let plist = try? PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any],
++          let entitlements = plist["Entitlements"] as? [String: Any],
++          let groups = entitlements["com.apple.security.application-groups"] as? [String] else {
++      return []
++    }
++    return groups
++  }
++
+   static func set(_ value: [String: Any], forKey key: String) {
+     guard let defaults else { return }
+ 

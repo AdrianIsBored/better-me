@@ -13,6 +13,14 @@ type WidgetHandle = {
 
 let widget: WidgetHandle | null | undefined;
 
+/** Last push result, shown on the widget diagnostics screen. */
+export const widgetSyncStatus: { lastPushAt: number | null; lastError: string | null; lastProps: DailyProgressProps | null; loadError: string | null } = {
+  lastPushAt: null,
+  lastError: null,
+  lastProps: null,
+  loadError: null,
+};
+
 function getWidget(): WidgetHandle | null {
   if (widget !== undefined) return widget;
   if (isExpoGo) return (widget = null);
@@ -22,6 +30,7 @@ function getWidget(): WidgetHandle | null {
     widget = require('@/widgets/DailyProgressWidget').default as WidgetHandle;
   } catch (e) {
     console.warn('[widgets] unavailable', e);
+    widgetSyncStatus.loadError = String(e);
     widget = null;
   }
   return widget;
@@ -48,7 +57,11 @@ export function pushWidgetData(data: DailyProgressProps): void {
       { date: new Date(), props },
       { date: midnight, props: reset },
     ]);
+    widgetSyncStatus.lastPushAt = Date.now();
+    widgetSyncStatus.lastProps = props;
+    widgetSyncStatus.lastError = null;
   } catch (e) {
     console.warn('[widgets] update failed', e);
+    widgetSyncStatus.lastError = String(e);
   }
 }

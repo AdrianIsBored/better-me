@@ -57,7 +57,7 @@ export default function SettingsScreen() {
       <SectionTitle>About</SectionTitle>
       <Group>
         <Row title="Version" value={`${Constants.expoConfig?.version ?? '?'} (${String(Constants.expoConfig?.extra?.variant ?? 'dev')})`} />
-        <Row title="Widgets" value={isExpoGo ? 'Not in Expo Go' : 'Available'} last />
+        <Row title="Widget diagnostics" value={isExpoGo ? 'Not in Expo Go' : undefined} onPress={() => router.push('/settings/widget')} last />
       </Group>
     </Screen>
   );
