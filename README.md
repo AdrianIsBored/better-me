@@ -3,7 +3,7 @@
 A personal self-improvement iPhone app: water, meals & protein, Bible reading and more.
 All data stays on the device. Not for the App Store; installed with SideStore.
 
-- **Install on your phone:** [docs/INSTALL.md](docs/INSTALL.md)
+- **Install on your phone (Sideloadly):** [docs/INSTALL.md](docs/INSTALL.md)
 - **How it's built:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - **Add a feature:** [docs/ADDING_A_MODULE.md](docs/ADDING_A_MODULE.md)
 - **Plan:** [ROADMAP.md](ROADMAP.md)
