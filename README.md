@@ -1,7 +1,7 @@
 # Better Me
 
 A personal self-improvement iPhone app: water, meals & protein, Bible reading and more.
-All data stays on the device. Not for the App Store; installed with SideStore.
+All data stays on the device. Not for the App Store; installed with Sideloadly (free Apple ID).
 
 - **Install on your phone (Sideloadly):** [docs/INSTALL.md](docs/INSTALL.md)
 - **How it's built:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
