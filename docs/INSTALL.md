@@ -27,7 +27,7 @@ There are two apps you can install, side by side:
    ```
 
    ```powershell
-   git push -u origin main
+   git push -u origin master
    ```
 
 ## 2. Build the .ipa
