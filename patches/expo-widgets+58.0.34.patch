@@ -49,10 +49,10 @@ index 285136b..af1b47b 100644
        guard let appGroupIdentifier = WidgetsStorage.appGroupIdentifier,
              let containerUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier) else {
 diff --git a/node_modules/expo-widgets/ios/WidgetsStorage.swift b/node_modules/expo-widgets/ios/WidgetsStorage.swift
-index 86f9d6c..f5dd87d 100644
+index 86f9d6c..36e1da6 100644
 --- a/node_modules/expo-widgets/ios/WidgetsStorage.swift
 +++ b/node_modules/expo-widgets/ios/WidgetsStorage.swift
-@@ -1,7 +1,52 @@
+@@ -1,7 +1,58 @@
 +import Foundation
 +
  public enum WidgetsStorage {
@@ -81,8 +81,14 @@ index 86f9d6c..f5dd87d 100644
 +    var candidates = (Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String]) ?? []
 +    candidates += provisionedAppGroups()
 +    let usable = candidates.filter(hasContainer)
-+    if let configured, let match = usable.first(where: { $0.hasPrefix(configured) || $0.contains(configured.replacingOccurrences(of: "group.", with: "")) }) {
-+      return match
++    // Sideloaders also add a per-bundle default group (e.g. group.<bundleId>.<TEAM>), which differs
++    // between the app and the widget. The shared one is the shortest name derived from the configured group.
++    if let configured {
++      let base = configured.replacingOccurrences(of: "group.", with: "")
++      let matches = usable.filter { $0.hasPrefix(configured) || $0.contains(base) }
++      if let match = matches.min(by: { $0.count != $1.count ? $0.count < $1.count : $0 < $1 }) {
++        return match
++      }
 +    }
 +    return usable.first ?? configured
 +  }
