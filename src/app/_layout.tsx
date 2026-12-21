@@ -1,18 +1,51 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
+import { useEffect } from 'react';
+import { ActivityIndicator, useColorScheme, View } from 'react-native';
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
+import { CoreProvider } from '@/core/CoreProvider';
+import { useTheme } from '@/core/theme';
+import { Txt } from '@/core/ui/primitives';
 
 SplashScreen.preventAutoHideAsync();
 
-export default function TabLayout() {
-  const colorScheme = useColorScheme();
+function Boot({ error }: { error?: Error }) {
+  const t = useTheme();
+  useEffect(() => {
+    if (error) void SplashScreen.hideAsync();
+  }, [error]);
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
+    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: t.background, padding: 24, gap: 12 }}>
+      {error ? (
+        <>
+          <Txt variant="headline">Something went wrong starting the app</Txt>
+          <Txt variant="secondary">{error.message}</Txt>
+        </>
+      ) : (
+        <ActivityIndicator />
+      )}
+    </View>
+  );
+}
+
+function Ready() {
+  useEffect(() => {
+    void SplashScreen.hideAsync();
+  }, []);
+  return (
+    <Stack screenOptions={{ headerLargeTitle: false, headerBackButtonDisplayMode: 'minimal' }}>
+      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+    </Stack>
+  );
+}
+
+export default function RootLayout() {
+  const scheme = useColorScheme();
+  return (
+    <ThemeProvider value={scheme === 'dark' ? DarkTheme : DefaultTheme}>
+      <CoreProvider fallback={(error) => <Boot error={error} />}>
+        <Ready />
+      </CoreProvider>
     </ThemeProvider>
   );
 }

@@ -1,0 +1,120 @@
+# Builds an UNSIGNED iOS .ipa for sideloading with SideStore (which signs it with your free Apple ID).
+#
+# Run it from GitHub: Actions → "Build iOS (unsigned)" → Run workflow → pick a variant.
+#   development = "Better Me Dev": loads code from your PC over Wi-Fi (rebuild only when native stuff changes)
+#   release     = "Better Me":     the everyday app, code baked in
+#
+# Saving minutes: macOS minutes cost 10× on private repos, so checks run on cheap Linux
+# first, the build only runs when you ask for it, and CocoaPods are cached.
+name: Build iOS (unsigned)
+
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: Which app to build
+        type: choice
+        options: [release, development]
+        default: release
+  push:
+    tags: ['v*'] # pushing a tag like v0.2.0 builds a release
+
+concurrency:
+  group: ios-${{ github.ref }}-${{ inputs.variant || 'release' }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck & tests (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx jest --ci
+
+  build:
+    name: Build ${{ inputs.variant || 'release' }} .ipa (macOS)
+    needs: check
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      APP_VARIANT: ${{ inputs.variant || 'release' }}
+      CONFIGURATION: ${{ (inputs.variant || 'release') == 'development' && 'Debug' || 'Release' }}
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with: { xcode-version: latest-stable }
+
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+
+      - run: npm ci
+
+      - name: Generate native iOS project
+        run: npx expo prebuild --platform ios --clean --no-install
+
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: |
+            ios/Pods
+            ~/Library/Caches/CocoaPods
+          key: pods-${{ runner.os }}-${{ env.APP_VARIANT }}-${{ hashFiles('package-lock.json', 'app.config.ts') }}
+          restore-keys: pods-${{ runner.os }}-${{ env.APP_VARIANT }}-
+
+      - name: Install pods
+        run: cd ios && pod install
+
+      - name: Build (code signing disabled)
+        run: |
+          set -o pipefail
+          WS=$(ls -d ios/*.xcworkspace | head -1)
+          SCHEME=$(basename "$WS" .xcworkspace)
+          echo "Workspace: $WS  Scheme: $SCHEME  Configuration: $CONFIGURATION"
+          xcodebuild -version
+          xcodebuild build \
+            -workspace "$WS" \
+            -scheme "$SCHEME" \
+            -configuration "$CONFIGURATION" \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            | tee xcodebuild.log | grep -E "error:|warning: .*deprecated|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" xcodebuild.log
+
+      - name: Package .ipa
+        id: ipa
+        run: |
+          APP=$(find build/Build/Products/${CONFIGURATION}-iphoneos -maxdepth 1 -name "*.app" | head -1)
+          echo "App bundle: $APP"
+          ls "$APP/PlugIns" || echo "(no app extensions found — widget missing!)"
+          rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
+          NAME="BetterMe-${APP_VARIANT}-$(date +%Y%m%d)-${GITHUB_SHA::7}.ipa"
+          zip -qry "$NAME" Payload
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          ls -lh "$NAME"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.ipa.outputs.name }}
+          path: ${{ steps.ipa.outputs.name }}
+          retention-days: 14
+          compression-level: 0 # .ipa is already zipped
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: xcodebuild.log
+          retention-days: 5

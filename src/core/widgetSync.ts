@@ -1,0 +1,54 @@
+import Constants, { ExecutionEnvironment } from 'expo-constants';
+
+import type { DailyProgressProps, WidgetItem } from '@/widgets/DailyProgressWidget';
+
+import { addDays, fromDateKey, toDateKey } from './time';
+
+/** True in Expo Go, where the widget native module doesn't exist. */
+export const isExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+
+type WidgetHandle = {
+  updateTimeline(entries: { date: Date; props: DailyProgressProps }[]): void;
+};
+
+let widget: WidgetHandle | null | undefined;
+
+function getWidget(): WidgetHandle | null {
+  if (widget !== undefined) return widget;
+  if (isExpoGo) return (widget = null);
+  try {
+    // Lazy so Expo Go (no native widget module) never loads it.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    widget = require('@/widgets/DailyProgressWidget').default as WidgetHandle;
+  } catch (e) {
+    console.warn('[widgets] unavailable', e);
+    widget = null;
+  }
+  return widget;
+}
+
+/**
+ * Pushes today's progress to the widget, plus a midnight entry that resets
+ * the bars to zero (so the widget isn't stuck on yesterday if the app isn't opened).
+ */
+export function pushWidgetData(data: DailyProgressProps): void {
+  const w = getWidget();
+  if (!w) return;
+  const props: DailyProgressProps = { ...data, url: `${Constants.expoConfig?.scheme ?? 'betterme'}://` };
+  const midnight = fromDateKey(addDays(props.date || toDateKey(new Date()), 1));
+  const reset: DailyProgressProps = {
+    url: props.url,
+    date: toDateKey(midnight),
+    overall: 0,
+    streak: props.streak,
+    items: props.items.map((it: WidgetItem) => ({ ...it, ratio: 0, short: it.short.replace(/^[\d.,]+/, '0') })),
+  };
+  try {
+    w.updateTimeline([
+      { date: new Date(), props },
+      { date: midnight, props: reset },
+    ]);
+  } catch (e) {
+    console.warn('[widgets] update failed', e);
+  }
+}
