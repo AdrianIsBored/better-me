@@ -47,7 +47,7 @@ If a build fails, download the **xcodebuild-log** artifact from that run and giv
 3. Enter your **Apple ID** (a spare one is fine). Sideloadly sends the password only to Apple.
 4. Open **Advanced options** and check:
    - **Remove app extensions / PlugIns: OFF.** This one matters: the widget is an extension.
-   - **Bundle ID: leave unchanged.**
+   - **"Use automatic bundle ID": leave it TICKED.** A free Apple ID can't claim `com.betterme.app` itself (error 409 "App ID … is not available"), so Sideloadly adds your team ID to the end. It stays the same as long as you use the same Apple ID, so updates keep your data.
    - **Automatic refresh: ON.**
 5. Click **Start**. Enter the code Apple sends to your devices if asked.
 6. On the iPhone: **Settings → General → VPN & Device Management** → tap your Apple ID → **Trust**.
