@@ -2,14 +2,14 @@ import { CORE_BACKUP_TABLES, coreMigrations } from './db/coreMigrations';
 import { allVersions, runMigrations } from './db/migrations';
 import type { SqlDb } from './db/types';
 import { EventBus } from './events';
-import type { DailySummary, ModuleContext, ModuleDefinition } from './module';
+import type { DailySummary, ModuleContext, ModuleDefinition, WidgetNote } from './module';
 import { NotificationScheduler, type CandidateSource, type NotificationOS } from './notifications/NotificationScheduler';
 import { Priority, type NotificationCandidate, type NotificationCategoryDef } from './notifications/types';
 import { ProgressService } from './ProgressService';
 import { ModuleRegistry } from './registry';
 import { ScheduleService } from './schedule/ScheduleService';
 import { coreSettingsSchema, SettingsStore } from './settings';
-import { atTime, parseTime, toDateKey } from './time';
+import { addDays, atTime, parseTime, toDateKey } from './time';
 
 export const CORE_CATEGORIES: NotificationCategoryDef[] = [
   { id: 'core_wake', actions: [{ id: 'awake', title: "I'm up" }] },
@@ -36,6 +36,8 @@ export class AppCore {
   private progressTimer: ReturnType<typeof setTimeout> | null = null;
   /** Receives the latest widget data (no-op in tests / Expo Go). */
   onWidgetData: (data: import('@/widgets/DailyProgressWidget').DailyProgressProps) => void = () => {};
+  /** Receives the coming days' widget text, today first (empty = nothing to show). */
+  onWidgetNotes: (notes: (WidgetNote & { dateKey: string })[]) => void = () => {};
 
   constructor(
     readonly db: SqlDb,
@@ -196,14 +198,17 @@ export class AppCore {
     return out;
   }
 
-  /** Handles a tap on a notification or one of its buttons. Safe to call twice for the same response. */
+  /**
+   * Handles a tap on a notification or one of its buttons. Safe to call twice for the same response.
+   * Returns the in-app path to open (the notification's `data.url`) for a fresh body tap, else null.
+   */
   async handleNotificationResponse(r: {
     notificationId: string;
     actionId: string; // 'default' for a body tap
     data: Record<string, unknown>;
-  }): Promise<void> {
+  }): Promise<string | null> {
     const fresh = await this.scheduler.claimResponse(`${r.notificationId}|${r.actionId}`);
-    if (!fresh) return;
+    if (!fresh) return null;
     const moduleId = typeof r.data.__module === 'string' ? r.data.__module : null;
     if (moduleId === 'core') {
       if (r.actionId === 'awake') await this.schedule.markAwake(this.now());
@@ -212,6 +217,8 @@ export class AppCore {
       if (m && this.registry.isEnabled(moduleId)) await m.notifications?.onAction?.(this.ctx(moduleId), r.actionId, r.data);
     }
     this.scheduler.requestRefresh('notification response', 50);
+    const { url } = r.data;
+    return r.actionId === 'default' && typeof url === 'string' && url.startsWith('/') ? url : null;
   }
 
   /** Today's summaries for enabled modules that have a daily goal. */
@@ -259,5 +266,23 @@ export class AppCore {
         ratio: ratio(summary),
       })),
     });
+    this.onWidgetNotes(await this.widgetNotes(today));
+  }
+
+  /** A week of text from the first enabled module that has some, so the widget changes without opening the app. */
+  private async widgetNotes(today: string): Promise<(WidgetNote & { dateKey: string })[]> {
+    const source = this.registry.enabledModules().find((m) => m.widgetNote);
+    if (!source?.widgetNote) return [];
+    const out: (WidgetNote & { dateKey: string })[] = [];
+    try {
+      for (let i = 0; i < 7; i++) {
+        const dateKey = addDays(today, i);
+        const note = await source.widgetNote(this.ctx(source.id), await this.schedule.getDayInfo(dateKey));
+        if (note) out.push({ ...note, dateKey });
+      }
+    } catch (e) {
+      console.warn(`[core] ${source.id}.widgetNote failed`, e);
+    }
+    return out;
   }
 }

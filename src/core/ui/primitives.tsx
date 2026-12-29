@@ -23,7 +23,12 @@ export function Screen({ children, scroll = true }: { children: ReactNode; scrol
   const content = { padding: spacing.lg, paddingBottom: insets.bottom + 100, gap: spacing.md };
   if (!scroll) return <View style={[style, content]}>{children}</View>;
   return (
-    <ScrollView style={style} contentContainerStyle={content} contentInsetAdjustmentBehavior="automatic">
+    <ScrollView
+      style={style}
+      contentContainerStyle={content}
+      contentInsetAdjustmentBehavior="automatic"
+      automaticallyAdjustKeyboardInsets
+      keyboardShouldPersistTaps="handled">
       {children}
     </ScrollView>
   );

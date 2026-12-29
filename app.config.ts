@@ -18,7 +18,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: IS_DEV ? 'Better Me Dev' : 'Better Me',
   slug: 'better-me',
-  version: '0.1.2',
+  version: '0.2.0',
   orientation: 'portrait',
   icon: './assets/images/icon.png',
   scheme: IS_DEV ? 'betterme-dev' : 'betterme',
@@ -72,6 +72,15 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
               ],
               // Lets the widget render before the app has ever been opened.
               initialLayout: './src/widgets/DailyProgressWidget.tsx',
+            },
+          },
+          {
+            name: 'VerseOfTheDay',
+            displayName: 'Verse of the day',
+            description: 'A Bible verse each day.',
+            ios: {
+              supportedFamilies: ['systemSmall', 'systemMedium', 'accessoryRectangular', 'accessoryInline'],
+              initialLayout: './src/widgets/VerseWidget.tsx',
             },
           },
         ],

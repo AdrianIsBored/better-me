@@ -40,6 +40,7 @@ That's it for wiring: it now shows on **Today**, in **Settings → Modules** (wi
 | `TodayCard` | A component receiving `{ ctx, dateKey, refreshKey }`. Re-query in `useAsync(..., [dateKey, refreshKey])`. |
 | `screens` | `{ history: { title, component } }` → reachable at `/m/gym/history` with `router.push({ pathname: '/m/[module]/[screen]', params: { module: 'gym', screen: 'history' } })`. |
 | `dailySummary` | Return `{ value, target, unit, short }` to appear in the overall ring, streaks and the widget. Return `null` if there's no daily goal. |
+| `widgetNote` | Return `{ text, caption }` to feed the **Verse of the day** widget. It's asked for the next 7 days, so it must work for future dates. Only the first enabled module that has one is used. |
 | `notifications.request` | Return candidates for `ctx.days` (today + next 3). Give each a **stable, unique key**, e.g. `gym:2026-12-21:workout`. Pick a priority: `Priority.high` only for things that must never be dropped. |
 | `notifications.categories` + `onAction` | Action buttons and what they do. |
 | `onInit` | Subscribe to events from core or other modules. |

@@ -19,14 +19,22 @@
 - GitHub Actions workflow building unsigned dev/release `.ipa`s; docs: ARCHITECTURE, ADDING_A_MODULE, INSTALL.
 - Unit tests for scheduler, recurrence, day windows, migrations, backup, streaks and water logic.
 
+### Stage 3 — Meals & Protein (0.2.0)
+- Protein goal from weight (~85 g), calorie total (target optional), saved foods and quick add, meal slots, 7-day history.
+- Reminders 1, 5 and 10 h after "I'm up", one follow-up, evening protein check; favourite foods as notification buttons.
+
+### Stage 4 — Bible (0.2.0)
+- 30 retold stories (22 New Testament, 8 Old), key verse, reflection question, private notes, reading streak, daily reminder.
+- 66 verses of the day (World English Bible) and a separate **Verse of the day** widget holding a week of verses.
+- Tapping a notification now opens the matching screen.
+
 ## Next
 
-- **Stage 2 — Build & install on your phone**: create the GitHub repo, run the first build, install with SideStore,
-  and confirm on the phone: the widget shows real data (App Group), notification buttons log in the background.
-  Fix anything the first real build turns up.
-- **Stage 3 — Meals & Protein**: protein + calories, target from weight (~85 g), 3 meals, favourite foods, meal-time reminders.
-- **Stage 4 — Bible**: New Testament–focused reading of the well-known stories, streak, daily reminder,
-  notes; verse-of-the-day on the widget (public-domain WEB/KJV text); open passages in YouVersion.
+- **Stage 2 — finish the widgets**: the app and reminders install and work with Sideloadly, but its free tier signs
+  without the App Group the widgets need, so they stay blank. iloader should sign it correctly, but as of
+  30 Dec 2026 Apple drops its sign-in (version 2.4.8, two servers, two networks). Retry when iloader updates,
+  then update `docs/INSTALL.md`.
+- **Try 0.2.0 on the phone**: Meals and Bible have only been tested on the PC so far.
 
 ## Ideas backlog
 

@@ -1,6 +1,7 @@
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 
 import type { DailyProgressProps, WidgetItem } from '@/widgets/DailyProgressWidget';
+import type { VerseProps } from '@/widgets/VerseWidget';
 
 import { addDays, fromDateKey, toDateKey } from './time';
 
@@ -63,5 +64,29 @@ export function pushWidgetData(data: DailyProgressProps): void {
   } catch (e) {
     console.warn('[widgets] update failed', e);
     widgetSyncStatus.lastError = String(e);
+  }
+}
+
+let lastNotes = '';
+
+/** Pushes one verse entry per day; the widget switches at each midnight on its own. */
+export function pushWidgetNotes(notes: { dateKey: string; text: string; caption: string }[]): void {
+  if (isExpoGo) return;
+  const key = JSON.stringify(notes);
+  if (key === lastNotes) return; // unchanged since the last push
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const w = require('@/widgets/VerseWidget').default as {
+      updateTimeline(entries: { date: Date; props: VerseProps }[]): void;
+    };
+    const url = `${Constants.expoConfig?.scheme ?? 'betterme'}://`;
+    const list = notes.length ? notes : [{ dateKey: toDateKey(new Date()), text: '', caption: '' }];
+    w.updateTimeline(
+      list.map(({ dateKey, text, caption }) => ({ date: fromDateKey(dateKey), props: { text, caption, url } })),
+    );
+    lastNotes = key;
+  } catch (e) {
+    console.warn('[widgets] verse update failed', e);
+    widgetSyncStatus.lastError = `Verse: ${String(e)}`;
   }
 }

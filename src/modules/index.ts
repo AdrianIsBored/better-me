@@ -1,5 +1,7 @@
 import type { ModuleDefinition } from '@/core/module';
 
+import bible from './bible';
+import meals from './meals';
 import water from './water';
 
 /**
@@ -7,4 +9,4 @@ import water from './water';
  * To add one: copy src/modules/_template, then import and list it here.
  * This is the ONLY file that imports modules.
  */
-export const modules: ModuleDefinition[] = [water];
+export const modules: ModuleDefinition[] = [water, meals, bible];

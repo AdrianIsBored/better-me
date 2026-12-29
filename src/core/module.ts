@@ -48,6 +48,12 @@ export interface DailySummary {
   short: string;
 }
 
+/** A short line of text for the widgets, e.g. a verse and its reference. */
+export interface WidgetNote {
+  text: string;
+  caption: string;
+}
+
 export interface TodayCardProps {
   ctx: ModuleContext;
   dateKey: DateKey;
@@ -86,6 +92,9 @@ export interface ModuleDefinition {
 
   /** Today's (or any day's) progress. Return null if this module has no daily goal. */
   dailySummary?(ctx: ModuleContext, day: DayInfo): Promise<DailySummary | null>;
+
+  /** Text for the widgets on a given day (e.g. verse of the day). Must work for future days too. */
+  widgetNote?(ctx: ModuleContext, day: DayInfo): Promise<WidgetNote | null>;
 
   /** Reminders — registered with the central NotificationScheduler, never scheduled directly. */
   notifications?: {

@@ -1,0 +1,106 @@
+import { coreMigrations } from '@/core/db/coreMigrations';
+import { runMigrations } from '@/core/db/migrations';
+import { EventBus } from '@/core/events';
+import type { ModuleContext } from '@/core/module';
+import { ScheduleService } from '@/core/schedule/ScheduleService';
+import { coreSettingsSchema, SettingsStore } from '@/core/settings';
+
+import { createTestDb } from '../../../core/__tests__/sqljsDb';
+import {
+  addEntry,
+  archiveFood,
+  createFood,
+  entriesFor,
+  logFood,
+  mealsMigrations,
+  totalsFor,
+  undoLast,
+  updateEntry,
+  updateFood,
+} from '../data';
+import { mealsCategories, onMealsAction, requestMealReminders } from '../notifications';
+import { mealsSettings } from '../settings';
+
+const day = '2026-12-30';
+const at = (h: number, m = 0) => new Date(2026, 11, 30, h, m);
+
+async function setup() {
+  const db = await createTestDb();
+  await runMigrations(db, 'core', coreMigrations);
+  await runMigrations(db, 'meals', mealsMigrations);
+  const events = new EventBus();
+  const store = new SettingsStore(db, events);
+  store.registerSchema('core', coreSettingsSchema);
+  store.registerSchema('meals', mealsSettings);
+  const changed = jest.fn();
+  const ctx = {
+    moduleId: 'meals',
+    db,
+    events,
+    schedule: new ScheduleService(db, events, store),
+    progress: { changed },
+    settingsStore: store,
+    core: () => store.core(),
+    requestReschedule: jest.fn(),
+    settings: {
+      all: () => store.all('meals'),
+      get: (k: string) => store.get('meals', k),
+      set: (k: string, v: unknown) => store.set('meals', k, v),
+      getState: <T>(k: string, f: T) => store.getRaw('meals.state', k, f),
+      setState: (k: string, v: unknown) => store.set('meals.state', k, v),
+    },
+  } as unknown as ModuleContext;
+  const request = async (now: Date) =>
+    requestMealReminders({ ...ctx, now, days: [await ctx.schedule.getDayInfo(day)] });
+  return { ctx, changed, request };
+}
+
+const eggs = { name: 'Eggs', protein: 12, calories: 150, favourite: true };
+
+describe('meals data', () => {
+  it('entries keep a snapshot when the food changes or is archived', async () => {
+    const { ctx } = await setup();
+    const id = await createFood(ctx, eggs);
+    await logFood(ctx, id, { servings: 1.5, at: at(9) });
+    await updateFood(ctx, id, { ...eggs, name: 'Tofu', protein: 1 });
+    await archiveFood(ctx, id);
+    await logFood(ctx, id, { at: at(10) });
+    const entries = await entriesFor(ctx, day);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ name: 'Eggs', protein: 18, calories: 225, meal: 'breakfast' });
+  });
+
+  it('reports both dates when an entry moves, and undoes the last one', async () => {
+    const { ctx, changed } = await setup();
+    const id = await addEntry(ctx, { protein: 20, calories: 200, at: at(13) });
+    changed.mockClear();
+    await updateEntry(ctx, id, { date: '2026-12-29' });
+    expect(changed.mock.calls.map((c) => c[1])).toEqual(['2026-12-29', day]);
+    await addEntry(ctx, { protein: 5, calories: 50, at: at(14) });
+    await undoLast(ctx, day);
+    expect(await totalsFor(ctx, day)).toEqual({ protein: 0, calories: 0 });
+  });
+});
+
+describe('meals notifications', () => {
+  it('buttons log the named favourite into the reminder’s meal', async () => {
+    const { ctx } = await setup();
+    const id = await createFood(ctx, eggs);
+    expect(mealsCategories(ctx)[0].actions.map((a) => a.id)).toEqual([`fav_${id}`, 'snooze']);
+    await onMealsAction(ctx, `fav_${id}`, { date: day, topic: 'lunch' }, at(10));
+    expect((await entriesFor(ctx, day))[0]).toMatchObject({ meal: 'lunch', source: 'notification' });
+    await archiveFood(ctx, id);
+    expect(mealsCategories(ctx)[0].actions.map((a) => a.id)).toEqual(['snooze']);
+  });
+
+  it('plans stable keys, reports the remaining grams and honours snooze', async () => {
+    const { ctx, request } = await setup();
+    await addEntry(ctx, { protein: 42, calories: 300, meal: 'breakfast', at: at(9) });
+    await onMealsAction(ctx, 'snooze', { date: day, topic: 'lunch' }, at(13, 5));
+    const out = await request(at(13, 6));
+    expect(out.map((c) => c.key)).toEqual(
+      ['snooze', 'dinner', 'dinner:followup', 'evening'].map((k) => `meals:${day}:${k}`),
+    );
+    expect(out.find((c) => c.key.endsWith('evening'))?.body).toBe('43 g of protein to go today.');
+  });
+});

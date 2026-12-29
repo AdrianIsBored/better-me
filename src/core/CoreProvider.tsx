@@ -1,4 +1,5 @@
 import * as Notifications from 'expo-notifications';
+import { router, type Href } from 'expo-router';
 import { openDatabaseAsync } from 'expo-sqlite';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
@@ -8,7 +9,7 @@ import { modules } from '@/modules';
 import { AppCore } from './AppCore';
 import type { AppEvents } from './events';
 import { ensurePermission, expoNotificationsOS } from './notifications/expoNotificationsOS';
-import { pushWidgetData } from './widgetSync';
+import { pushWidgetData, pushWidgetNotes } from './widgetSync';
 
 const CoreContext = createContext<AppCore | null>(null);
 
@@ -21,6 +22,16 @@ Notifications.setNotificationHandler({
   }),
 });
 
+/** Path from a tapped notification, waiting for the screens to mount (cold start). */
+let pendingPath: string | null = null;
+let screensReady = false;
+
+function openPath(path: string | null) {
+  if (!path) return;
+  if (screensReady) router.navigate(path as Href);
+  else pendingPath = path;
+}
+
 let singleton: Promise<AppCore> | null = null;
 
 async function createCore(): Promise<AppCore> {
@@ -28,6 +39,7 @@ async function createCore(): Promise<AppCore> {
   await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   const core = new AppCore(db, modules, expoNotificationsOS);
   core.onWidgetData = pushWidgetData;
+  core.onWidgetNotes = pushWidgetNotes;
   await core.boot();
 
   // Notification taps/buttons — including ones that launched the app.
@@ -38,6 +50,7 @@ async function createCore(): Promise<AppCore> {
         actionId: r.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER ? 'default' : r.actionIdentifier,
         data: (r.notification.request.content.data ?? {}) as Record<string, unknown>,
       })
+      .then(openPath)
       .catch((e) => console.warn('[core] notification response failed', e));
   Notifications.addNotificationResponseReceivedListener(handle);
   const last = await Notifications.getLastNotificationResponseAsync();
@@ -65,6 +78,17 @@ export function CoreProvider({ children, fallback }: { children: ReactNode; fall
       setError(e);
     });
   }, []);
+  useEffect(() => {
+    if (!core) return;
+    // Next tick: the navigator has to finish mounting first.
+    const timer = setTimeout(() => {
+      screensReady = true;
+      const path = pendingPath;
+      pendingPath = null;
+      openPath(path);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [core]);
   if (!core) return <>{fallback(error)}</>;
   return <CoreContext.Provider value={core}>{children}</CoreContext.Provider>;
 }
