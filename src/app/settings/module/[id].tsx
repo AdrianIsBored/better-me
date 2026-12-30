@@ -10,7 +10,7 @@ export default function ModuleSettings() {
   const core = useCore();
   const m = core.registry.get(id);
   if (!m) return <Screen><Txt>Unknown module.</Txt></Screen>;
-  const screens = Object.entries(m.screens ?? {});
+  const screens = Object.entries(m.screens ?? {}).filter(([, s]) => !s.unlisted);
   return (
     <Screen>
       <Stack.Screen options={{ title: m.name }} />

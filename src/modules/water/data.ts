@@ -55,7 +55,9 @@ export async function addWater(ctx: ModuleContext, ml: number, source: 'app' | '
 export async function deleteWater(ctx: ModuleContext, id: number) {
   const row = await ctx.db.getFirstAsync<{ date: string }>('SELECT date FROM water_entries WHERE id = ?', [id]);
   await ctx.db.runAsync('DELETE FROM water_entries WHERE id = ?', [id]);
-  if (row) ctx.progress.changed(MODULE_ID, row.date);
+  if (!row) return;
+  await ctx.progress.correct(MODULE_ID, row.date, (await totalFor(ctx, row.date)).total);
+  ctx.progress.changed(MODULE_ID, row.date);
 }
 
 export async function undoLast(ctx: ModuleContext, date: DateKey) {

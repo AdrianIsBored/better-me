@@ -9,7 +9,7 @@ import { useToday } from '@/core/ui/useToday';
 
 import { dailyTotals, deleteWater, entriesFor, targetFor } from './data';
 import { formatMlPlain } from './logic';
-import { WATER_COLOR } from './WaterCard';
+import { WATER_COLOR } from './WaterDial';
 
 export function WaterHistoryScreen({ ctx }: { ctx: ModuleContext }) {
   const t = useTheme();

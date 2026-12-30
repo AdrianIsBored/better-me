@@ -1,7 +1,7 @@
 import type { SqlDb } from './db/types';
 import type { EventBus } from './events';
 import { computeStreak, overallMetDays, type Streak } from './streaks';
-import type { DateKey } from './time';
+import { toDateKey, type DateKey } from './time';
 
 /** Stores each module's daily value vs target; streaks are derived from it. */
 export class ProgressService {
@@ -17,6 +17,16 @@ export class ProgressService {
        ON CONFLICT(date, module_id) DO UPDATE SET value=excluded.value, target=excluded.target, met=excluded.met, updated_at=excluded.updated_at`,
       [date, moduleId, value, target, met, Date.now()],
     );
+  }
+
+  /**
+   * An earlier day's data was changed. Core only records today, so call this for past days.
+   * A day the app wasn't opened has no record and stays that way: one module's would make it look complete.
+   */
+  async correct(moduleId: string, date: DateKey, value: number, target?: number): Promise<void> {
+    if (date >= toDateKey(new Date())) return;
+    const [row] = await this.history(moduleId, date, date);
+    if (row) await this.record(moduleId, date, value, target ?? row.target);
   }
 
   /** The module has no goal that day after all (e.g. "Not today" at the gym): forget it, so it can't break a streak. */
@@ -49,6 +59,20 @@ export class ProgressService {
       'SELECT date, value, target, met FROM daily_progress WHERE module_id = ? AND date BETWEEN ? AND ? ORDER BY date',
       [moduleId, from, to],
     );
+  }
+
+  /** Every module's result per day, for the year grid. */
+  async days(moduleIds: string[], from: DateKey): Promise<Map<DateKey, { moduleId: string; met: boolean }[]>> {
+    const rows = await this.db.getAllAsync<{ date: DateKey; module_id: string; met: number }>(
+      'SELECT date, module_id, met FROM daily_progress WHERE date >= ? ORDER BY date',
+      [from],
+    );
+    const out = new Map<DateKey, { moduleId: string; met: boolean }[]>();
+    for (const r of rows) {
+      if (!moduleIds.includes(r.module_id)) continue;
+      out.set(r.date, [...(out.get(r.date) ?? []), { moduleId: r.module_id, met: r.met === 1 }]);
+    }
+    return out;
   }
 
   /** Call after any change to a module's data so Today/widgets refresh. */

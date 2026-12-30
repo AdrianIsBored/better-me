@@ -1,8 +1,8 @@
 import { defineModule } from '@/core/module';
 
+import { BibleCard } from './BibleCard';
 import { BiblePage } from './BiblePage';
 import { BibleReadScreen } from './BibleReadScreen';
-import { BibleStoriesScreen } from './BibleStoriesScreen';
 import { VERSES } from './content/verses';
 import { allReads, BIBLE_COLOR, bibleMigrations, MODULE_ID } from './data';
 import { readOn, verseFor } from './logic';
@@ -27,16 +27,21 @@ export default defineModule({
     { key: 'countInRing', type: 'boolean', label: 'Count reading in the daily ring', default: false },
   ],
 
+  TodayCard: BibleCard,
   page: BiblePage,
   screens: {
-    read: { title: 'Read', component: BibleReadScreen },
-    stories: { title: 'Stories', component: BibleStoriesScreen },
+    read: { title: 'Read', component: BibleReadScreen, unlisted: true },
   },
 
   async dailySummary(ctx, day) {
     if (!ctx.settings.get('countInRing')) return null;
     const value = readOn(await allReads(ctx), day.dateKey) ? 1 : 0;
-    return { value, target: 1, unit: 'story', short: `${value} / 1 story` };
+    return {
+      value,
+      target: 1,
+      unit: 'story',
+      short: `${value} / 1 story`,
+    };
   },
 
   async widgetNote(_ctx, day) {

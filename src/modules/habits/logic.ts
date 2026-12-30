@@ -1,7 +1,8 @@
 /** Pure habit rules: schedules, due checks, streaks and reminder planning. No React or DB. */
 import { occursOn, type RecurrenceRule } from '@/core/schedule/recurrence';
 import { isInQuietHours } from '@/core/notifications/planner';
-import { addDays, atTime, daysBetween, parseTime, toDateKey, type DateKey, type TimeOfDay } from '@/core/time';
+import { addDays, atTime, dateKeyRange, daysBetween, parseTime, toDateKey, type DateKey, type TimeOfDay } from '@/core/time';
+import { goalLevel } from '@/core/ui/yearGridLogic';
 
 export type Slot = 'morning' | 'evening';
 export const SLOTS: Slot[] = ['morning', 'evening'];
@@ -94,9 +95,12 @@ export interface DueCheck {
   done: boolean;
 }
 
-/** Every check due on a date, morning first, in the habits' order. */
+/**
+ * Every check due on a date, morning first, in the habits' order. Archiving pauses the schedule from that day,
+ * so earlier days still count the habit and re-recording one doesn't change its goal.
+ */
 export function dueChecks(habits: Habit[], date: DateKey, done: ReadonlySet<string>): DueCheck[] {
-  const sorted = habits.filter((h) => !h.archived && isDue(h, date)).sort((a, b) => a.sort - b.sort || a.id - b.id);
+  const sorted = habits.filter((h) => isDue(h, date)).sort((a, b) => a.sort - b.sort || a.id - b.id);
   return SLOTS.flatMap((slot) =>
     sorted
       .filter((h) => slotsOn(h, date).includes(slot))
@@ -108,9 +112,8 @@ export type DayState = 'done' | 'partial' | 'missed' | 'open' | 'off';
 
 /** `open` = due today and not ticked yet. Days off are neutral, even if something was ticked. */
 export function dayState(habit: Habit, date: DateKey, today: DateKey, done: ReadonlySet<string>): DayState {
-  const slots = slotsOn(habit, date);
-  const ticked = slots.filter((s) => done.has(checkKey(habit.id, date, s))).length;
-  if (ticked === slots.length) return 'done';
+  const { ticked, total } = dayCount(habit, date, done);
+  if (ticked === total) return 'done';
   if (!isDue(habit, date)) return ticked ? 'partial' : 'off';
   if (ticked) return 'partial';
   return date === today ? 'open' : 'missed';
@@ -129,10 +132,54 @@ export function habitStreak(habit: Habit, today: DateKey, done: ReadonlySet<stri
   return streak;
 }
 
+/** How many of a habit's checks were ticked on a date. */
+export function dayCount(habit: Habit, date: DateKey, done: ReadonlySet<string>): { ticked: number; total: number } {
+  const slots = slotsOn(habit, date);
+  return { ticked: slots.filter((s) => done.has(checkKey(habit.id, date, s))).length, total: slots.length };
+}
+
+/** Year grid shades for one habit. */
+export function habitLevels(habit: Habit, from: DateKey, to: DateKey, done: ReadonlySet<string>): Map<DateKey, number> {
+  const out = new Map<DateKey, number>();
+  for (const date of dateKeyRange(from, to)) {
+    const { ticked, total } = dayCount(habit, date, done);
+    if (ticked) out.set(date, goalLevel(ticked, total));
+  }
+  return out;
+}
+
+/** What History says about a day. */
+export function dayText(habit: Habit, date: DateKey, today: DateKey, done: ReadonlySet<string>): string {
+  const state = dayState(habit, date, today, done);
+  if (state === 'partial') {
+    const { ticked, total } = dayCount(habit, date, done);
+    return `${ticked} of ${total} done`;
+  }
+  if (state === 'off') return date < (habit.versions[0]?.from ?? today) ? 'not started yet' : 'day off';
+  return { done: 'done', missed: 'not ticked', open: 'still to do' }[state];
+}
+
+/** The checks History lets you change: the ones due that day, plus stray ticks so they can be removed. */
+export function editableChecks(habit: Habit, date: DateKey, done: ReadonlySet<string>): { slot: Slot; done: boolean }[] {
+  const due = isDue(habit, date);
+  return slotsOn(habit, date)
+    .map((slot) => ({ slot, done: done.has(checkKey(habit.id, date, slot)) }))
+    .filter((c) => due || c.done);
+}
+
 export const shortSummary = (done: number, total: number) => `${done} / ${total} habits`;
 
 export function currentSlot(window: { start: Date; end: Date }, now: Date): Slot {
   return now.getTime() < (window.start.getTime() + window.end.getTime()) / 2 ? 'morning' : 'evening';
+}
+
+/** The line under "Habits" on Today: what is left now, or else the whole day. */
+export function statusText(checks: readonly Pick<DueCheck, 'slot' | 'done'>[], current: Slot | null): string {
+  if (!checks.length) return 'Nothing to check off today';
+  const left = checks.filter((c) => !c.done);
+  if (!left.length) return 'All done';
+  const now = left.filter((c) => c.slot === current).length;
+  return current && now ? `${SLOT_LABEL[current]}: ${now} left` : `${checks.length - left.length} of ${checks.length} done`;
 }
 
 export interface ReminderInput {
@@ -146,15 +193,57 @@ export interface ReminderInput {
   /** When each slot's reminder was last planned for, to never send a second one. */
   planned: Partial<Record<Slot, number>>;
   quiet?: { start: TimeOfDay; end: TimeOfDay };
+  /** Minutes from a slot's reminder to its follow-up. Missing = no follow-ups. */
+  followUpMin?: number;
+  /** When each slot's follow-up was last planned for. */
+  followedUp?: Partial<Record<Slot, number>>;
+}
+
+export interface PlannedReminder {
+  slot: Slot;
+  at: Date;
+  snoozed?: true;
+  followUp?: true;
+}
+
+/** Each slot's reminder and, if wanted, its follow-up. */
+export function planReminders(input: ReminderInput): PlannedReminder[] {
+  const first = planFirst(input);
+  return [...first, ...planFollowUps(input, first)];
+}
+
+/**
+ * One nudge a while after a slot's reminder, planned or already sent. A snooze moves it along with the reminder,
+ * but once it has been sent there is no other, even if that one is snoozed.
+ */
+function planFollowUps(input: ReminderInput, first: PlannedReminder[]): PlannedReminder[] {
+  const { followUpMin, quiet, window } = input;
+  if (followUpMin == null) return [];
+  const now = input.now.getTime();
+  const out: PlannedReminder[] = [];
+  for (const slot of SLOTS) {
+    if (input.due[slot] <= 0) continue;
+    const sent = input.followedUp?.[slot];
+    if (sent != null && sent <= now) continue;
+    const planned = input.planned[slot];
+    const base = first.find((r) => r.slot === slot)?.at.getTime() ?? (planned != null && planned <= now ? planned : null);
+    if (base == null) continue;
+    const at = new Date(base + followUpMin * 60_000);
+    // Outside the day or in quiet hours it is dropped, not moved: the reminder itself was enough.
+    if (at.getTime() <= now || at < window.start || at > window.end) continue;
+    if (quiet && isInQuietHours(at, quiet.start, quiet.end)) continue;
+    out.push({ slot, at, followUp: true });
+  }
+  return out;
 }
 
 /** At most one reminder per slot, inside the day window. A snooze fires exactly when asked. */
-export function planReminders(input: ReminderInput): { slot: Slot; at: Date; snoozed?: true }[] {
+function planFirst(input: ReminderInput): PlannedReminder[] {
   const start = input.window.start.getTime();
   const end = input.window.end.getTime();
   const now = input.now.getTime();
   const clamp = (t: number) => Math.min(end, Math.max(start, t));
-  const out: { slot: Slot; at: Date; snoozed?: true }[] = [];
+  const out: PlannedReminder[] = [];
   for (const slot of SLOTS) {
     if (input.due[slot] <= 0) continue;
     const snooze = input.snoozeUntil[slot];

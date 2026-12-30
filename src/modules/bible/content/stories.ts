@@ -17,7 +17,7 @@ export interface Story {
   question: string;
 }
 
-/** In reading order: New Testament first, then Old. */
+/** Every story. The order they are read in comes from ./series. */
 export const STORIES: Story[] = [
   {
     id: 'birth-of-jesus',

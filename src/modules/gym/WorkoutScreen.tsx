@@ -8,24 +8,19 @@ import type { ModuleContext } from '@/core/module';
 import { radius, spacing, useTheme } from '@/core/theme';
 import { fromDateKey } from '@/core/time';
 import { haptics } from '@/core/ui/haptics';
-import { Button, Card, Icon, Screen, Txt } from '@/core/ui/primitives';
-import { RulerWheel } from '@/core/ui/wheels';
+import { Button, Screen, Txt } from '@/core/ui/primitives';
 
 import {
   activeWorkout,
-  addSet,
   addWorkoutExercise,
-  deleteSet,
   deleteWorkout,
   finishWorkout,
   listRoutines,
-  removeWorkoutExercise,
-  updateSet,
   workoutDetail,
-  type WorkoutExercise,
 } from './data';
+import { ExerciseCard } from './ExerciseCard';
 import { GYM_COLOR } from './GymCard';
-import { formatRest, formatSet, wheelStep, type SetValue } from './logic';
+import { formatRest } from './logic';
 import { ExercisePicker, shortDate } from './parts';
 import { StartOptions } from './StartOptions';
 
@@ -87,6 +82,7 @@ export function WorkoutScreen({ ctx }: { ctx: ModuleContext }) {
             key={e.id}
             ctx={ctx}
             exercise={e}
+            running={running}
             open={openId === e.id}
             onToggle={() => setOpen(openId === e.id ? -1 : e.id)}
             onLogged={() => {
@@ -164,151 +160,5 @@ function RestTimer({ end, onDone }: { end: number; onDone: () => void }) {
       <Txt variant="headline">{left ? `Rest ${formatRest(left)}` : 'Rest over'}</Txt>
       <Txt variant="caption">Tap to dismiss</Txt>
     </Pressable>
-  );
-}
-
-function ExerciseCard({
-  ctx,
-  exercise,
-  open,
-  onToggle,
-  onLogged,
-}: {
-  ctx: ModuleContext;
-  exercise: WorkoutExercise;
-  open: boolean;
-  onToggle: () => void;
-  onLogged: () => void;
-}) {
-  const t = useTheme();
-  const { bodyweight, sets, last } = exercise;
-  const step = ctx.settings.get('weightStep') as number;
-  const previous = sets[sets.length - 1];
-  const prefill: SetValue = previous ?? last?.sets[0] ?? { weight: bodyweight ? 0 : 20, reps: 10 };
-  /** What the wheels were moved to; until then they follow the prefill. */
-  const [draft, setDraft] = useState<SetValue>();
-  const [editing, setEditing] = useState<number>();
-  const value = draft ?? { weight: prefill.weight, reps: prefill.reps };
-  // Taken from the value the wheel opened on, so it doesn't change while the wheel is moving.
-  const weightStep = wheelStep(sets.find((s) => s.id === editing)?.weight ?? prefill.weight, step);
-
-  const show = (set: SetValue, setId?: number) => {
-    setEditing(setId);
-    setDraft({ weight: set.weight, reps: set.reps });
-  };
-  const reset = () => {
-    setEditing(undefined);
-    setDraft(undefined);
-  };
-  const log = (set: SetValue) => {
-    haptics.success();
-    onLogged();
-    void addSet(ctx, exercise.id, { weight: set.weight, reps: set.reps }).then(reset);
-  };
-
-  return (
-    <Card>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        onPress={onToggle}
-        style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
-        <View style={{ flex: 1 }}>
-          <Txt variant="headline">{exercise.name}</Txt>
-          <Txt variant="caption">
-            {last
-              ? `Last time: ${last.sets.map((s) => formatSet(s, bodyweight)).join(', ')}`
-              : 'No earlier sets'}
-          </Txt>
-        </View>
-        <Txt variant="secondary">{sets.length === 1 ? '1 set' : `${sets.length} sets`}</Txt>
-        <Icon name={open ? 'chevron.up' : 'chevron.down'} size={13} color={t.textTertiary} />
-      </Pressable>
-
-      {sets.map((s, i) => (
-        <Pressable
-          key={s.id}
-          accessibilityRole="button"
-          accessibilityLabel={`Edit set ${i + 1}: ${formatSet(s, bodyweight)}${s.best ? ', personal best' : ''}`}
-          onPress={() => {
-            if (!open) onToggle();
-            show(s, s.id);
-          }}
-          style={{
-            minHeight: 44,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: spacing.md,
-            paddingHorizontal: spacing.sm,
-            borderRadius: radius.sm,
-            backgroundColor: editing === s.id ? t.track : 'transparent',
-          }}>
-          <Txt variant="secondary">{i + 1}</Txt>
-          <Txt style={{ flex: 1, fontVariant: ['tabular-nums'] }}>{formatSet(s, bodyweight)}</Txt>
-          {s.best ? <Txt variant="caption">Best</Txt> : null}
-        </Pressable>
-      ))}
-
-      {open ? (
-        <>
-          <RulerWheel
-            label={bodyweight ? 'Added kg' : 'Weight'}
-            accessibilityLabel={bodyweight ? 'Added weight' : 'Weight'}
-            value={value.weight}
-            onChange={(weight) => setDraft({ ...value, weight })}
-            min={0}
-            max={500}
-            step={weightStep}
-            color={GYM_COLOR}
-            formatValue={(v) => `${v} kg`}
-          />
-          <RulerWheel
-            label="Reps"
-            accessibilityLabel="Reps"
-            value={value.reps}
-            onChange={(reps) => setDraft({ ...value, reps })}
-            min={1}
-            max={100}
-            step={1}
-            color={GYM_COLOR}
-          />
-          {editing !== undefined ? (
-            <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-              <Button
-                title="Save"
-                color={GYM_COLOR}
-                style={{ flex: 1 }}
-                onPress={() => {
-                  haptics.success();
-                  void updateSet(ctx, editing, value).then(reset);
-                }}
-              />
-              <Button title="Delete" kind="danger" onPress={() => void deleteSet(ctx, editing).then(reset)} />
-              <Button title="Cancel" kind="plain" color={GYM_COLOR} onPress={reset} />
-            </View>
-          ) : (
-            <>
-              <Button title={`Log ${formatSet(value, bodyweight)}`} color={GYM_COLOR} onPress={() => log(value)} />
-              {previous ? (
-                <Button
-                  title={`Repeat ${formatSet(previous, bodyweight)}`}
-                  icon="arrow.clockwise"
-                  kind="soft"
-                  color={GYM_COLOR}
-                  onPress={() => log(previous)}
-                />
-              ) : (
-                <Button
-                  title="Remove exercise"
-                  kind="plain"
-                  color={t.textSecondary}
-                  onPress={() => void removeWorkoutExercise(ctx, exercise.id)}
-                />
-              )}
-            </>
-          )}
-        </>
-      ) : null}
-    </Card>
   );
 }

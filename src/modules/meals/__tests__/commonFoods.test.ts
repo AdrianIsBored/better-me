@@ -1,5 +1,6 @@
 import { COMMON_FOODS, commonFood, FOOD_CATEGORIES, STARTER_IDS } from '../commonFoods';
-import { formatServings, recentAndFrequent, searchOptions } from '../logic';
+import { foodIcon } from '../foodIcons';
+import { foodsByName, formatServings, recentAndFrequent, searchOptions } from '../logic';
 
 describe('common foods', () => {
   it('has unique ids, names and USDA sources', () => {
@@ -26,6 +27,40 @@ describe('common foods', () => {
   });
 });
 
+describe('renamed foods', () => {
+  const renamed = COMMON_FOODS.filter((f) => f.formerName);
+  const byName = foodsByName(COMMON_FOODS);
+
+  it('have names that fit two short lines of a tile', () => {
+    for (const { name } of COMMON_FOODS) {
+      expect([name, name.length <= 22 && name.split(' ').every((w) => w.length <= 13)]).toEqual([name, true]);
+    }
+  });
+
+  it('are still recognised, drawn and found by the old name', () => {
+    expect(renamed.length).toBeGreaterThan(50);
+    expect(byName.get('Rice, white, cooked')?.ref).toBe('rice-white');
+    expect(byName.get('Chicken breast, cooked')?.ref).toBe('chicken-breast');
+    for (const f of renamed) {
+      expect(byName.get(f.formerName!)?.ref).toBe(f.ref);
+      expect([f.name, foodIcon(f.name)]).toEqual([f.name, foodIcon(f.formerName!)]);
+      expect(searchOptions(COMMON_FOODS, f.formerName!).map((x) => x.ref)).toContain(f.ref);
+    }
+  });
+
+  it('count under both names, and give way to a food of the user with that name', () => {
+    const history = [
+      { name: 'Pasta, cooked', count: 2, last: 9 },
+      { name: 'Egg', count: 3, last: 1 },
+      { name: 'Pasta', count: 2, last: 3 },
+      { name: 'Banana', count: 1, last: 8 },
+    ];
+    expect(recentAndFrequent(history, COMMON_FOODS, 0).map((f) => f.ref)).toEqual(['pasta', 'egg', 'banana']);
+    const mine = { ...COMMON_FOODS[0], key: 'saved:1', formerName: undefined, name: 'Pasta, cooked' };
+    expect(foodsByName([mine, ...COMMON_FOODS]).get('Pasta, cooked')).toBe(mine);
+  });
+});
+
 describe('finding foods', () => {
   const mine = { key: 'saved:1', ref: 1, name: 'My omelette', keywords: '', step: 0.5, protein: 20, calories: 300, favourite: false };
   const foods = [mine, ...COMMON_FOODS];
@@ -34,7 +69,7 @@ describe('finding foods', () => {
     expect(searchOptions(foods, 'omelette').map((f) => f.ref)).toEqual([1, 'egg-scrambled']);
     expect(searchOptions(foods, 'raw chicken').map((f) => f.ref)).toEqual(['chicken-breast-raw']);
     expect(searchOptions(foods, '  ')).toEqual([]);
-    expect(searchOptions(COMMON_FOODS, 'egg').every((f) => f.name.startsWith('Egg'))).toBe(true);
+    expect(searchOptions(COMMON_FOODS, 'egg').every((f) => /egg/i.test(f.name))).toBe(true);
     expect(searchOptions(COMMON_FOODS, 'fish').map((f) => f.ref)).not.toContain('chicken-breast');
     expect(searchOptions(COMMON_FOODS, 'fruit').map((f) => f.ref)).toContain('banana');
   });

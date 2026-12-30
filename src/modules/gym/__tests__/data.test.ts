@@ -12,6 +12,7 @@ import {
   addTemplate,
   addWorkoutExercise,
   archiveExercise,
+  deleteSet,
   deleteWorkout,
   finishWorkout,
   gymDaySets,
@@ -29,7 +30,9 @@ import {
   workoutDetail,
 } from '../data';
 import { onGymAction, requestGymReminders } from '../notifications';
+import { placesOf, planRows } from '../plan';
 import { gymSettings } from '../settings';
+import { gymSummary, suggestedWorkouts } from '../today';
 
 const today = '2026-12-30'; // a Wednesday
 const at = (h: number, m = 0, d = 30) => new Date(2026, 11, d, h, m);
@@ -47,7 +50,7 @@ async function setup() {
     db,
     events,
     schedule: new ScheduleService(db, events, store),
-    progress: { changed: jest.fn(), record: jest.fn(), history: async () => [] },
+    progress: { changed: jest.fn(), correct: jest.fn(), record: jest.fn(), history: async () => [] },
     settingsStore: store,
     core: () => store.core(),
     requestReschedule: jest.fn(),
@@ -131,6 +134,56 @@ describe('gym workouts', () => {
     expect((await workoutDetail(ctx, first))!.exercises[0].name).toBe('Bench press');
     await finishWorkout(ctx, second, at(10));
     expect(await weekSessions(ctx, today)).toEqual(['2026-12-28', today]);
+  });
+});
+
+describe('ticking off last time’s sets', () => {
+  it('stores only what was ticked, and unticking opens the row again', async () => {
+    const { ctx } = await setup();
+    const [exercise] = await listExercises(ctx);
+    const first = await startWorkout(ctx, undefined, at(9, 0, 28));
+    const before = await addWorkoutExercise(ctx, first, exercise.id);
+    await addSet(ctx, before, { weight: 40, reps: 10 }, at(9, 5, 28));
+    await addSet(ctx, before, { weight: 45, reps: 8 }, at(9, 10, 28));
+    await finishWorkout(ctx, first, at(10, 0, 28));
+
+    const id = await startWorkout(ctx, undefined, at(9));
+    const weId = await addWorkoutExercise(ctx, id, exercise.id);
+    const load = async (places?: Map<number, number>) => {
+      const e = (await workoutDetail(ctx, id))!.exercises[0];
+      return { sets: e.sets, rows: planRows(e.last!.sets, e.sets, places) };
+    };
+    const start = await load();
+    expect(start.sets).toEqual([]);
+    expect(start.rows).toMatchObject([{ last: { weight: 40, reps: 10 } }, { last: { weight: 45, reps: 8 } }]);
+
+    const a = await addSet(ctx, weId, start.rows[0].last!, at(9, 5));
+    const b = await addSet(ctx, weId, { weight: 47.5, reps: 8 }, at(9, 10));
+    const { rows } = await load();
+    expect(rows.map((r) => r.set?.id)).toEqual([a, b]);
+    expect(rows.map((r) => r.set?.best)).toEqual([false, true]);
+    await deleteSet(ctx, a);
+    expect((await load(placesOf(rows))).rows.map((r) => r.set?.id)).toEqual([undefined, b]);
+  });
+});
+
+describe('gym on Today', () => {
+  it('is a goal on gym days, and suggests the workout done longest ago', async () => {
+    const { ctx } = await setup();
+    const day = () => ctx.schedule.getDayInfo(today);
+    expect(await gymSummary(ctx, await day())).toBeNull();
+
+    await setGymDay(ctx, today, true);
+    expect(await activeWorkout(ctx)).toBeNull();
+    expect(await gymSummary(ctx, await day())).toMatchObject({ value: 0, target: 1 });
+
+    const id = await startWorkout(ctx, 'Push', at(9));
+    await addSet(ctx, (await workoutDetail(ctx, id))!.exercises[0].id, { weight: 60, reps: 8 }, at(9, 5));
+    await finishWorkout(ctx, id, at(10));
+    expect(await gymSummary(ctx, await day())).toMatchObject({ value: 1, target: 1 });
+    const names = async () => (await suggestedWorkouts(ctx)).map((w) => w.name);
+    expect(await names()).toEqual(['Pull', 'Legs', 'Push']);
+    expect((await suggestedWorkouts(ctx))[2].last).toBe(today);
   });
 });
 

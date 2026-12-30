@@ -3,24 +3,26 @@ import type { EventBus } from './events';
 import { coerce, type SettingField, type SettingValue, type SettingsValues } from './settingsSchema';
 
 /** Global settings shared by every module (namespace "core"). */
+const DAY = 'You & your day';
+const REMINDERS = 'Reminders';
 export const coreSettingsSchema: SettingField[] = [
-  { key: 'weightKg', type: 'number', label: 'Body weight', unit: 'kg', default: 53, min: 30, max: 250, step: 1,
-    help: 'Used to calculate water and protein targets.' },
-  { key: 'defaultWakeTime', type: 'time', label: 'Default wake time', default: '08:00',
-    help: "Reminders start here if you don't tap \u201cI'm up\u201d." },
-  { key: 'bedtime', type: 'time', label: 'Bedtime', default: '22:30', help: 'Daytime reminders stop here.' },
-  { key: 'quietStart', type: 'time', label: 'Quiet hours start', default: '22:30' },
-  { key: 'quietEnd', type: 'time', label: 'Quiet hours end', default: '07:00' },
-  { key: 'intensity', type: 'select', label: 'Reminder style', default: 'persistent',
+  { key: 'weightKg', section: DAY, type: 'number', label: 'Body weight', unit: 'kg', default: 53, min: 30, max: 250, step: 1,
+    help: 'Sets your water and protein goals.' },
+  { key: 'defaultWakeTime', section: DAY, type: 'time', label: 'Usual wake time', default: '08:00',
+    help: 'Used until you tap \u201cI\u2019m up\u201d.' },
+  { key: 'bedtime', section: DAY, type: 'time', label: 'Bedtime', default: '22:30' },
+  { key: 'intensity', section: REMINDERS, type: 'select', label: 'Style', default: 'persistent',
     options: [
       { label: 'Gentle', value: 'gentle' },
       { label: 'Balanced', value: 'balanced' },
       { label: 'Persistent', value: 'persistent' },
     ] },
-  { key: 'morningPrompt', type: 'boolean', label: "Morning \u201cAre you up?\u201d notification", default: true,
-    help: 'Arrives at your default wake time with an \u201cI\u2019m up\u201d button.' },
-  { key: 'actionsOpenApp', type: 'boolean', label: 'Notification buttons open the app', default: false,
-    help: 'Turn on if logging from a notification ever fails to save.' },
+  { key: 'quietStart', section: REMINDERS, type: 'time', label: 'Quiet from', default: '22:30' },
+  { key: 'quietEnd', section: REMINDERS, type: 'time', label: 'Quiet until', default: '07:00' },
+  { key: 'morningPrompt', section: REMINDERS, type: 'boolean', label: 'Ask if I\u2019m up', default: true,
+    help: 'At your usual wake time.' },
+  { key: 'actionsOpenApp', section: REMINDERS, type: 'boolean', label: 'Buttons open the app', default: false,
+    help: 'Turn on if reminder buttons don\u2019t save.' },
 ];
 
 export type Intensity = 'gentle' | 'balanced' | 'persistent';

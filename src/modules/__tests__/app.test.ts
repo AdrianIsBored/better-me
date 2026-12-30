@@ -109,4 +109,38 @@ describe('all modules together', () => {
     expect(await core.handleNotificationResponse({ ...tap, notificationId: 'n2', actionId: 'snooze' })).toBeNull();
     expect(await core.handleNotificationResponse({ ...tap, notificationId: 'n3', data: { ...tap.data, url: 'https://x' } })).toBeNull();
   });
+
+  it('counts today in the streak as soon as the last goal is met', async () => {
+    const { core } = await bootApp();
+    const add = async (date: string) => {
+      for (const m of ['water', 'meals', 'habits', 'gym']) await core.progress.record(m, date, 1, 1);
+    };
+    await add('2026-12-29');
+    for (const id of ['meals', 'habits', 'gym']) await core.registry.setEnabled(id, false);
+    await core.db.runAsync('INSERT INTO water_entries (date, ts, ml, source) VALUES (?, ?, ?, ?)', ['2026-12-30', now.getTime(), 5000, 'app']);
+    await core.recordToday();
+    expect((await core.overallStreak('2026-12-30')).current).toBe(2);
+  });
+
+  it('corrects a past day only if the app was used that day', async () => {
+    const { core } = await bootApp();
+    await core.progress.record('meals', '2026-12-29', 85, 85);
+    await core.progress.correct('meals', '2026-12-29', 10);
+    await core.progress.correct('habits', '2026-12-28', 4, 4);
+    expect(await core.progress.history('meals', '2026-12-29', '2026-12-29')).toMatchObject([{ value: 10, target: 85, met: 0 }]);
+    expect(await core.progress.history('habits', '2026-12-28', '2026-12-28')).toEqual([]);
+  });
+
+  it('lets a snoozed reminder be snoozed again, but handles each tap once', async () => {
+    const { core } = await bootApp();
+    const handled: string[] = [];
+    const water = modules.find((m) => m.id === 'water')!;
+    const spy = jest.spyOn(water.notifications!, 'onAction').mockImplementation(async (_c, a) => void handled.push(a));
+    const tap = (at: number) => core.handleNotificationResponse({ notificationId: 'w', actionId: 'snooze', data: { __module: 'water', __at: at } });
+    await tap(1);
+    await tap(1);
+    await tap(2);
+    spy.mockRestore();
+    expect(handled).toEqual(['snooze', 'snooze']);
+  });
 });

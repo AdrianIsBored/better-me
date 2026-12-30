@@ -1,7 +1,7 @@
 import { computeDayWindow } from '@/core/schedule/dayWindow';
 import { formatClock } from '@/core/time';
 
-import { defaultSlot, parseAmount, planMealReminders, proteinTarget, shortProgress, type PlanArgs } from '../logic';
+import { defaultSlot, dueMeal, parseAmount, planMealReminders, proteinTarget, shortProgress, type MealSlot, type PlanArgs } from '../logic';
 
 const day = '2026-12-30';
 const at = (h: number, m = 0) => new Date(2026, 11, 30, h, m);
@@ -54,6 +54,34 @@ describe('default meal slot', () => {
     expect(slot(at(13, 10), logged)).toBe('lunch');
     expect(slot(at(15), logged)).toBe('snack');
     expect(slot(at(22), [{ meal: 'dinner', ts: at(18).getTime() }])).toBe('snack');
+  });
+});
+
+describe('meal suggestion', () => {
+  const due = (now: Date, logged: MealSlot[] = [], window = windowFor(null)) =>
+    dueMeal({ window, now, offsets, logged: new Set(logged) });
+
+  it('is the planned meal, for 3 hours', () => {
+    expect(due(at(8, 59))).toBeNull();
+    expect(due(at(9))).toBe('breakfast');
+    expect(due(at(12))).toBeNull();
+    expect(due(at(13))).toBe('lunch');
+    expect(due(at(15, 59))).toBe('lunch');
+    expect(due(at(16))).toBeNull();
+    expect(due(at(18), ['breakfast', 'lunch'])).toBe('dinner');
+  });
+
+  it('goes away once that meal or a later one is logged, but not for a snack', () => {
+    expect(due(at(13, 30), ['lunch'])).toBeNull();
+    expect(due(at(11, 30), ['lunch'])).toBeNull();
+    expect(due(at(13, 30), ['breakfast', 'snack'])).toBe('lunch');
+  });
+
+  it('follows a late wake and stops when the day is over', () => {
+    const late = windowFor(at(12));
+    expect(due(at(13), [], late)).toBe('breakfast');
+    expect(due(at(22, 10), [], late)).toBe('dinner');
+    expect(due(late.end, [], late)).toBeNull();
   });
 });
 

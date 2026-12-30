@@ -6,7 +6,7 @@ import { Chip } from '@/core/ui/Chip';
 import { Button, IconButton, Txt } from '@/core/ui/primitives';
 import { RulerWheel } from '@/core/ui/wheels';
 
-import { amountText, basketTotals, gramsOf, wheelFor, type BasketItem, type Unit } from './basket';
+import { amountText, basketTotals, gramsOf, weighedAs, wheelFor, type BasketItem, type Unit } from './basket';
 import { MEALS_COLOR } from './colors';
 import { foodIcon } from './foodIcons';
 import { formatAmount } from './logic';
@@ -42,6 +42,7 @@ export function BasketTray({
   const total = basketTotals(items);
   const one = basketTotals([active]);
   const grams = gramsOf(active);
+  const state = weighedAs(food);
 
   return (
     <View
@@ -93,6 +94,7 @@ export function BasketTray({
             <Txt variant="caption" numberOfLines={1} maxScale={1.3}>
               {formatAmount(one.protein)} g protein · {one.calories} kcal
               {unit === 'items' && food.serving ? ` · ${food.serving} each` : ''}
+              {unit === 'grams' && state ? ` · weighed ${state}` : ''}
             </Txt>
           </View>
           {onFavourite ? (

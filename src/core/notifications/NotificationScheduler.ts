@@ -113,7 +113,7 @@ export class NotificationScheduler {
     let added = 0;
     for (const c of toAdd) {
       try {
-        await this.deps.os.schedule(c, { __key: c.key, __fp: fingerprint(c), __module: c.moduleId });
+        await this.deps.os.schedule(c, { __key: c.key, __fp: fingerprint(c), __module: c.moduleId, __at: c.fireAt.getTime() });
         added++;
       } catch (e) {
         errors.push(`schedule ${c.key}: ${String(e)}`);

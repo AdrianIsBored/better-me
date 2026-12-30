@@ -18,7 +18,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: IS_DEV ? 'Better Me Dev' : 'Better Me',
   slug: 'better-me',
-  version: '0.3.0',
+  version: '0.4.0',
   orientation: 'portrait',
   icon: './assets/images/icon.png',
   scheme: IS_DEV ? 'betterme-dev' : 'betterme',

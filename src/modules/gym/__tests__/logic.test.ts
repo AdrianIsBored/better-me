@@ -1,22 +1,11 @@
-import { bestSetIds, GRID_WEEKS, gymGrid, reminderTime, sameTypes, weekStart, wheelStep, withTraining } from '../logic';
+import { bestSetIds, formatSets, reminderTime, sameTypes, sessionsText, setLevels, weekdaysText, wheelStep, withTraining, suggestWorkouts } from '../logic';
 
 const at = (h: number, m = 0) => new Date(2026, 11, 30, h, m);
 const window = { start: at(8), end: at(22, 30) };
 
 describe('gym logic', () => {
-  it('lays out a year of days Monday-first, ending today', () => {
-    const { days, months } = gymGrid('2026-12-30', new Map([['2026-12-28', 20], ['2026-12-29', 0], ['2026-12-30', 5]]));
-    expect(days.at(-1)).toEqual({ date: '2026-12-30', col: GRID_WEEKS - 1, row: 2, level: 1 });
-    expect(days.at(-3)).toMatchObject({ date: '2026-12-28', row: 0, level: 4 });
-    expect(days.at(-2)?.level).toBe(1); // marked by hand, no sets
-    expect(days[0]).toMatchObject({ col: 0, row: 0, level: 0 });
-    expect(new Set(days.map((d) => `${d.col}:${d.row}`)).size).toBe(days.length);
-    expect(months.length).toBeGreaterThanOrEqual(11);
-  });
-
-  it('weeks start on Monday', () => {
-    expect(weekStart('2026-12-30')).toBe('2026-12-28');
-    expect(weekStart('2027-01-03')).toBe('2026-12-28'); // Sunday
+  it('shades gym days by sets, lightest when marked by hand', () => {
+    expect([...setLevels(new Map([['a', 20], ['b', 0], ['c', 5]])).values()]).toEqual([4, 1, 1]);
   });
 
   it('switching the gym flag keeps other day types', () => {
@@ -41,6 +30,23 @@ describe('gym logic', () => {
     expect(wheelStep(21, 2.5)).toBe(0.5);
   });
 
+  it('writes equal sets short and lists different ones', () => {
+    const set = { weight: 40, reps: 10 };
+    expect(formatSets([set, set, set], false)).toBe('3 × 10 at 40 kg');
+    expect(formatSets([set, { weight: 45, reps: 8 }], false)).toBe('40 kg × 10, 45 kg × 8');
+    expect(formatSets([set], false)).toBe('40 kg × 10');
+    expect(formatSets([{ weight: 0, reps: 12 }, { weight: 0, reps: 12 }], true)).toBe('2 × 12');
+    expect(formatSets([{ weight: 5, reps: 8 }, { weight: 5, reps: 8 }], true)).toBe('2 × 8 at +5 kg');
+  });
+
+  it('names the week', () => {
+    expect(weekdaysText([0, 1, 3])).toBe('Mon, Wed, Sun');
+    expect(weekdaysText([])).toBe('None chosen');
+    expect(weekdaysText([0, 1, 2, 3, 4, 5, 6])).toBe('Every day');
+    expect(sessionsText(1, 3)).toBe('1 of 3 sessions this week');
+    expect(sessionsText(0, 1)).toBe('0 of 1 session this week');
+  });
+
   it('keeps the reminder inside the day window', () => {
     const base = { window, now: at(7), afterMin: 480, snoozedUntil: null };
     expect(reminderTime(base)).toEqual(at(16));
@@ -48,5 +54,23 @@ describe('gym logic', () => {
     expect(reminderTime({ ...base, now: at(17) })).toBeNull();
     expect(reminderTime({ ...base, now: at(17), snoozedUntil: at(17, 30) })).toEqual(at(17, 30));
     expect(reminderTime({ ...base, snoozedUntil: at(23) })).toBeNull();
+  });
+});
+
+describe('suggested workouts', () => {
+  const w = (...names: string[]) => names.map((name) => ({ name }));
+  const starters = w('Push', 'Pull', 'Legs', 'Upper');
+  const names = (own: { name: string }[], last: [string, string][] = []) =>
+    suggestWorkouts(own, starters, new Map(last)).map((x) => x.name);
+
+  it('take turns, the one done longest ago first', () => {
+    expect(names([])).toEqual(['Push', 'Pull', 'Legs']);
+    expect(names([], [['Push', '2026-12-28'], ['Pull', '2026-12-29']])).toEqual(['Legs', 'Push', 'Pull']);
+  });
+
+  it('put your own routines first, and starters only in the places left', () => {
+    expect(names(w('Mine'), [['Mine', '2026-12-29']])).toEqual(['Mine', 'Push', 'Pull']);
+    expect(names(w('Push'))).toEqual(['Push', 'Pull', 'Legs']);
+    expect(names(w('A', 'B', 'C', 'D'), [['A', '2026-12-29']])).toEqual(['B', 'C', 'D']);
   });
 });

@@ -2,9 +2,10 @@ import type { Migration } from '@/core/db/types';
 import type { ModuleContext } from '@/core/module';
 import { occursOn } from '@/core/schedule/recurrence';
 import { addDays, fromDateKey, toDateKey, type DateKey } from '@/core/time';
+import { weekStart } from '@/core/ui/yearGridLogic';
 
 import { COMMON_EXERCISES, TEMPLATES, type Muscle } from './exercises';
-import { bestSetIds, sameTypes, TRAINING, weekStart, withTraining, type SetValue } from './logic';
+import { bestSetIds, sameTypes, TRAINING, withTraining, type SetValue } from './logic';
 
 export const MODULE_ID = 'gym';
 export const DAYS_RULE_ID = 'gym:days';
@@ -132,9 +133,7 @@ const dropOrphans = (ctx: ModuleContext) =>
 
 /** Core only records today, so a change to an earlier gym day updates its record here (if it has one). */
 async function recordPast(ctx: ModuleContext, date: DateKey | undefined) {
-  if (!date || date >= toDateKey(new Date())) return;
-  const [row] = await ctx.progress.history(MODULE_ID, date, date);
-  if (row) await ctx.progress.record(MODULE_ID, date, (await finishedOn(ctx, date)) ? 1 : 0, row.target);
+  if (date) await ctx.progress.correct(MODULE_ID, date, (await finishedOn(ctx, date)) ? 1 : 0);
 }
 
 /* ---------- Gym days ---------- */
@@ -252,6 +251,15 @@ export async function listRoutines(ctx: ModuleContext): Promise<Routine[]> {
       .filter((x) => x.routine_id === r.id)
       .map(({ rowId, exerciseId, name }) => ({ rowId, exerciseId, name })),
   }));
+}
+
+/** The last day each workout was finished, by name. */
+export async function lastDone(ctx: ModuleContext): Promise<Map<string, DateKey>> {
+  const rows = await ctx.db.getAllAsync<{ name: string; date: DateKey }>(
+    'SELECT name, MAX(date) AS date FROM gym_workouts WHERE finished_at IS NOT NULL GROUP BY name',
+    [],
+  );
+  return new Map(rows.map((r) => [r.name, r.date]));
 }
 
 export async function createRoutine(ctx: ModuleContext, name: string): Promise<number> {
@@ -516,7 +524,7 @@ export interface WorkoutSummary extends Workout {
 /** Finished workouts, newest first. */
 export function recentWorkouts(ctx: ModuleContext, limit: number): Promise<WorkoutSummary[]> {
   return ctx.db.getAllAsync<WorkoutSummary>(
-    `SELECT w.*, COUNT(DISTINCT we.id) AS exercises, COUNT(s.id) AS sets
+    `SELECT w.*, COUNT(DISTINCT s.workout_exercise_id) AS exercises, COUNT(s.id) AS sets
      FROM gym_workouts w
      LEFT JOIN gym_workout_exercises we ON we.workout_id = w.id
      LEFT JOIN gym_sets s ON s.workout_exercise_id = we.id

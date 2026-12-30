@@ -59,6 +59,9 @@ export interface TodayCardProps {
   dateKey: DateKey;
   /** Increments whenever data may have changed — re-query when it does. */
   refreshKey: number;
+  /** Today opens one card at a time. Build it with <TodayRow>: what is used daily in `always`, the rest inside. */
+  open: boolean;
+  onToggle: () => void;
 }
 
 export interface ModuleScreen {
@@ -66,6 +69,8 @@ export interface ModuleScreen {
   component: ComponentType<{ ctx: ModuleContext }>;
   /** Slides up over the page instead of being pushed. The screen adds its own close button. */
   sheet?: boolean;
+  /** Needs something to open with (an id, a meal), so it isn't listed on the module's settings page. */
+  unlisted?: boolean;
 }
 
 export interface ModuleDefinition {
@@ -89,6 +94,10 @@ export interface ModuleDefinition {
 
   /** Shown on the Today screen. Leave out if the module only has its own tab. */
   TodayCard?: ComponentType<TodayCardProps>;
+  /** A compact dial at the top of Today, for something logged many times a day. Build it with <DialTile>. */
+  TodayDial?: ComponentType<TodayCardProps & { size: number }>;
+  /** Shown under the dials while this module's one is open: other amounts, undo, history. */
+  TodayDetails?: ComponentType<Pick<TodayCardProps, 'ctx' | 'dateKey' | 'refreshKey'>>;
   /** The module's own tab. Also needs a route file in src/app/(tabs) and a trigger in its _layout. */
   page?: ComponentType<{ ctx: ModuleContext }>;
   /** Extra screens, reachable at /m/<id>/<screenKey>. */

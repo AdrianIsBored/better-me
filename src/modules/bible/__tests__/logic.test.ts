@@ -1,9 +1,10 @@
 import { computeDayWindow } from '@/core/schedule/dayWindow';
 import { addDays } from '@/core/time';
 
+import { placeOf, READING_ORDER, SERIES } from '../content/series';
 import { STORIES } from '../content/stories';
 import { VERSES } from '../content/verses';
-import { passageUrl, planReadingReminder, readingStreak, storyFor, verseFor, type ReadRecord } from '../logic';
+import { passageUrl, planReadingReminder, readingStreak, storyAfter, storyFor, verseFor, type ReadRecord } from '../logic';
 
 const DAY = '2026-12-30';
 const window = computeDayWindow({ dateKey: DAY, wokeAt: null, defaultWake: '08:00', bedtime: '22:30' });
@@ -22,22 +23,48 @@ describe('verse of the day', () => {
 });
 
 describe('today’s story', () => {
-  const [a, b] = STORIES;
+  const [a, b] = READING_ORDER;
 
   it('is the first unread, and stays for the rest of the day once read', () => {
-    expect(storyFor(STORIES, [], DAY).id).toBe(a.id);
-    expect(storyFor(STORIES, [read(a.id, DAY)], DAY).id).toBe(a.id);
-    expect(storyFor(STORIES, [read(a.id, DAY)], addDays(DAY, 1)).id).toBe(b.id);
+    expect(storyFor(READING_ORDER, [], DAY).id).toBe(a.id);
+    expect(storyFor(READING_ORDER, [read(a.id, DAY)], DAY).id).toBe(a.id);
+    expect(storyFor(READING_ORDER, [read(a.id, DAY)], addDays(DAY, 1)).id).toBe(b.id);
   });
 
   it('fills gaps left by reading out of order', () => {
-    expect(storyFor(STORIES, [read(b.id, '2026-12-01')], DAY).id).toBe(a.id);
+    expect(storyFor(READING_ORDER, [read(b.id, '2026-12-01')], DAY).id).toBe(a.id);
   });
 
   it('cycles again after all are read', () => {
-    const all = STORIES.map((s, i) => read(s.id, '2026-12-01', i));
-    expect(storyFor(STORIES, all, DAY).id).toBe(a.id);
-    expect(storyFor(STORIES, [...all, read(a.id, '2026-12-02', 100)], DAY).id).toBe(b.id);
+    const all = READING_ORDER.map((s, i) => read(s.id, '2026-12-01', i));
+    expect(storyFor(READING_ORDER, all, DAY).id).toBe(a.id);
+    expect(storyFor(READING_ORDER, [...all, read(a.id, '2026-12-02', 100)], DAY).id).toBe(b.id);
+  });
+
+  it('gives a different story each day, in series order, for a whole round', () => {
+    const reads: ReadRecord[] = [];
+    const days = READING_ORDER.map((_, i) => addDays(DAY, i));
+    const ids = days.map((d, i) => {
+      const { id } = storyFor(READING_ORDER, reads, d);
+      reads.push(read(id, d, i));
+      return id;
+    });
+    expect(ids).toEqual(READING_ORDER.map((s) => s.id));
+  });
+});
+
+describe('what comes after a story', () => {
+  const after = (id: string, ...ids: string[]) => storyAfter(SERIES, ids.map((x, i) => read(x, DAY, i)), id)?.id;
+
+  it('stays in the series, picks up skipped stories, then moves to the first unread', () => {
+    expect(after('sermon-on-the-mount', 'sermon-on-the-mount')).toBe('good-samaritan');
+    expect(after('sermon-on-the-mount', 'good-samaritan', 'sermon-on-the-mount')).toBe('prodigal-son');
+    expect(after('prodigal-son', 'prodigal-son')).toBe('sermon-on-the-mount');
+    expect(after('road-to-damascus', 'pentecost', 'road-to-damascus')).toBe('birth-of-jesus');
+  });
+
+  it('is nothing once every story has been read', () => {
+    expect(after('jonah', ...READING_ORDER.map((s) => s.id))).toBeUndefined();
   });
 });
 
@@ -75,6 +102,18 @@ describe('reading reminder', () => {
 });
 
 describe('content', () => {
+  it('series: every story in exactly one, New Testament first', () => {
+    expect(READING_ORDER.map((s) => s.id).sort()).toEqual(STORIES.map((s) => s.id).sort());
+    expect(new Set(SERIES.map((s) => s.id)).size).toBe(SERIES.length);
+    for (const s of SERIES) {
+      expect(new Set(s.stories.map((x) => x.testament)).size).toBe(1);
+      expect(s.stories.length).toBeGreaterThanOrEqual(2);
+      expect(s.stories.length).toBeLessThanOrEqual(6);
+    }
+    expect(READING_ORDER.findIndex((s) => s.testament === 'old')).toBe(22);
+    expect(placeOf('good-samaritan')).toBe('Parables and teaching · 2 of 3');
+  });
+
   it('stories: about 30, mostly New Testament first, unique and complete', () => {
     expect(new Set(STORIES.map((s) => s.id)).size).toBe(STORIES.length);
     expect(STORIES.filter((s) => s.testament === 'new')).toHaveLength(22);

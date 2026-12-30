@@ -2,12 +2,11 @@ import { useState } from 'react';
 
 import { useAsync, useRefreshKey } from '@/core/CoreProvider';
 import type { ModuleContext } from '@/core/module';
-import { fromDateKey } from '@/core/time';
-import { Button, Group, Row, Screen, Txt } from '@/core/ui/primitives';
+import { Button, Screen, Txt } from '@/core/ui/primitives';
 
 import { recentWorkouts } from './data';
 import { GYM_COLOR } from './GymCard';
-import { openScreen, shortDate } from './parts';
+import { WorkoutList } from './parts';
 
 const PAGE = 30;
 
@@ -21,17 +20,7 @@ export function HistoryScreen({ ctx }: { ctx: ModuleContext }) {
 
   return (
     <Screen>
-      <Group>
-        {workouts.map((w, i) => (
-          <Row
-            key={w.id}
-            title={w.name}
-            subtitle={w.sets ? `${shortDate(fromDateKey(w.date))} · ${w.exercises} exercises · ${w.sets} sets` : shortDate(fromDateKey(w.date))}
-            last={i === workouts.length - 1}
-            onPress={() => openScreen('workout', { id: String(w.id) })}
-          />
-        ))}
-      </Group>
+      <WorkoutList workouts={workouts} />
       {workouts.length === limit ? (
         <Button title="Show more" kind="soft" color={GYM_COLOR} onPress={() => setLimit(limit + PAGE)} />
       ) : null}

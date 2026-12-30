@@ -13,6 +13,9 @@ export interface BasketItem {
 /** "100 g cooked" is weighed; "1 large egg" and "170 g pot" are counted. */
 const WEIGHED = /^\d+ g( (cooked|raw|dry|drained|prepared|grated))?$/;
 
+/** "cooked", "raw"… for foods whose weight depends on it. */
+export const weighedAs = (f: FoodOption): string | undefined => WEIGHED.exec(f.serving ?? '')?.[2];
+
 export const defaultUnit = (f: FoodOption): Unit => (f.grams && WEIGHED.test(f.serving ?? '') ? 'grams' : 'items');
 
 const round = (n: number) => Math.round(n * 100) / 100;

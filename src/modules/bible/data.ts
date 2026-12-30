@@ -1,11 +1,13 @@
 import type { Migration } from '@/core/db/types';
 import type { ModuleContext } from '@/core/module';
-import { toDateKey } from '@/core/time';
+import { toDateKey, type DateKey } from '@/core/time';
 
-import type { ReadRecord } from './logic';
+import { readOn, type ReadRecord } from './logic';
 
 export const MODULE_ID = 'bible';
 export const BIBLE_COLOR = '#A9744F';
+
+export const readUrl = (storyId: string) => `/m/${MODULE_ID}/read?story=${storyId}`;
 
 export const bibleMigrations: Migration[] = [
   {
@@ -42,6 +44,17 @@ export async function markRead(ctx: ModuleContext, storyId: string, at = new Dat
   if (existing) return;
   await ctx.db.runAsync('INSERT INTO bible_reads (story_id, date, ts) VALUES (?, ?, ?)', [storyId, date, at.getTime()]);
   await ctx.settings.setState('snoozeUntil', null);
+  ctx.progress.changed(MODULE_ID, date);
+}
+
+/** Takes back the read of a story on one day; reads on other days stay. */
+export async function unmarkRead(ctx: ModuleContext, storyId: string, date: DateKey, now = new Date()) {
+  await ctx.db.runAsync('DELETE FROM bible_reads WHERE story_id = ? AND date = ?', [storyId, date]);
+  // Core only records today, so an earlier day's record (if reading counted then) is updated here.
+  if (date < toDateKey(now)) {
+    const [row] = await ctx.progress.history(MODULE_ID, date, date);
+    if (row) await ctx.progress.record(MODULE_ID, date, readOn(await allReads(ctx), date) ? 1 : 0, row.target);
+  }
   ctx.progress.changed(MODULE_ID, date);
 }
 

@@ -44,7 +44,7 @@ async function setup() {
     db,
     events,
     schedule: new ScheduleService(db, events, store),
-    progress: { changed },
+    progress: { changed, correct: jest.fn() },
     settingsStore: store,
     core: () => store.core(),
     requestReschedule: jest.fn(),
@@ -122,6 +122,15 @@ describe('food menu', () => {
     await archiveFood(ctx, id);
     expect((await lastMeal(ctx, 'dinner', day))!.items[0]).toMatchObject({ amount: 350, food: { name: 'Eggs', protein: 12 } });
     expect(await lastMeal(ctx, 'breakfast', day)).toBeNull();
+  });
+
+  it('repeats a meal logged under a former food name, together with the new one', async () => {
+    const { ctx } = await setup();
+    const y = (h: number) => new Date(2026, 11, 29, h);
+    await addEntry(ctx, { name: 'Rice, white, cooked', protein: 2.7, calories: 130, meal: 'dinner', at: y(18) });
+    await logFood(ctx, 'rice-white', { meal: 'dinner', at: y(19) });
+    const { items } = (await lastMeal(ctx, 'dinner', day))!;
+    expect(items).toMatchObject([{ amount: 2, food: { key: 'common:rice-white', ref: 'rice-white', name: 'White rice', protein: 2.7 } }]);
   });
 
   it('repeats same-named entries with their real total, and can add more after the weight was removed', async () => {

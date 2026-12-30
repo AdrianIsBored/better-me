@@ -5,15 +5,13 @@
  *
  * Find/replace: "template" → your id, "Template" → your name.
  */
-import { View } from 'react-native';
-
 import { useAsync } from '@/core/CoreProvider';
 import type { Migration } from '@/core/db/types';
 import { defineModule, type ModuleContext, type TodayCardProps } from '@/core/module';
 import { Priority } from '@/core/notifications/types';
 import { atTime, parseTime, toDateKey, type DateKey } from '@/core/time';
-import { spacing } from '@/core/theme';
-import { Button, Card, ProgressBar, Screen, Txt } from '@/core/ui/primitives';
+import { ProgressBar, Screen, Txt } from '@/core/ui/primitives';
+import { TodayRow } from '@/core/ui/TodayRow';
 
 const ID = 'template'; // lowercase, never change once shipped
 const COLOR = '#8B7CF6';
@@ -47,21 +45,25 @@ async function addOne(ctx: ModuleContext) {
   ctx.progress.changed(ID, date); // ← refreshes Today, streaks, widget and reminders
 }
 
-// 3) Today card: re-query whenever refreshKey changes.
-function TemplateCard({ ctx, dateKey, refreshKey }: TodayCardProps) {
-  const count = useAsync(() => countFor(ctx, dateKey), [dateKey, refreshKey]) ?? 0;
-  const goal = ctx.settings.get('dailyGoal') as number;
+// 3) Today row: one line with a quick button; what's inside shows when it is opened.
+//    Re-query whenever refreshKey changes, settings included: read while drawing, they would never refresh.
+function TemplateCard({ ctx, dateKey, refreshKey, open, onToggle }: TodayCardProps) {
+  const data = useAsync(
+    async () => ({ count: await countFor(ctx, dateKey), goal: ctx.settings.get('dailyGoal') as number }),
+    [dateKey, refreshKey],
+  );
+  const { count, goal } = data ?? { count: 0, goal: 1 };
   return (
-    <Card>
-      <Txt variant="headline">Template</Txt>
+    <TodayRow
+      icon="star.fill"
+      color={COLOR}
+      title="Template"
+      status={`${count} of ${goal}`}
+      quick={{ title: '+1', accessibilityLabel: 'Add one', onPress: () => void addOne(ctx) }}
+      open={open}
+      onToggle={onToggle}>
       <ProgressBar progress={count / goal} color={COLOR} />
-      <View style={{ flexDirection: 'row', gap: spacing.sm, alignItems: 'center' }}>
-        <Txt style={{ flex: 1 }}>
-          {count} / {goal}
-        </Txt>
-        <Button title="+1" kind="soft" color={COLOR} onPress={() => void addOne(ctx)} />
-      </View>
-    </Card>
+    </TodayRow>
   );
 }
 
@@ -100,7 +102,12 @@ export default defineModule({
   async dailySummary(ctx, day) {
     const value = await countFor(ctx, day.dateKey);
     const target = ctx.settings.get('dailyGoal') as number;
-    return { value, target, unit: 'times', short: `${value} / ${target}` };
+    return {
+      value,
+      target,
+      unit: 'times',
+      short: `${value} / ${target}`,
+    };
   },
 
   // 7) Reminders: return candidates; the central scheduler decides what gets scheduled.

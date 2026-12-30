@@ -59,6 +59,22 @@ export function defaultSlot(args: {
   return args.now.getTime() - latest <= 60 * 60_000 ? meal : 'snack';
 }
 
+const mealTime = (window: DayWindow, offsets: MealOffsets, meal: MainMeal) => window.start.getTime() + offsets[meal] * 60_000;
+
+/** How long after its planned time a meal is still suggested. */
+const DUE_FOR_MS = 3 * 3_600_000;
+
+/** The main meal whose time it is, unless it (or one planned after it) is already logged. */
+export function dueMeal(a: { window: DayWindow; now: Date; offsets: MealOffsets; logged: ReadonlySet<MealSlot> }): MainMeal | null {
+  const now = a.now.getTime();
+  const end = a.window.end.getTime();
+  if (now >= end) return null;
+  const planned = MAIN_MEALS.map((meal) => ({ meal, at: mealTime(a.window, a.offsets, meal) }));
+  const due = planned.filter((m) => m.at <= now).sort((x, y) => y.at - x.at)[0];
+  if (!due || now - due.at >= DUE_FOR_MS) return null;
+  return planned.some((m) => m.at >= due.at && a.logged.has(m.meal)) ? null : due.meal;
+}
+
 export type ReminderTopic = MainMeal | 'evening';
 
 export interface MealReminder {
@@ -99,7 +115,7 @@ export function planMealReminders(a: PlanArgs): MealReminder[] {
 
   for (const meal of MAIN_MEALS) {
     if (a.logged.has(meal)) continue;
-    const t = start + a.offsets[meal] * 60_000;
+    const t = mealTime(a.window, a.offsets, meal);
     if (t > end) continue;
     if (!silenced(t)) add('meal', meal, t);
     const loggedSince = a.lastLogAt !== null && a.lastLogAt.getTime() >= t;
@@ -134,6 +150,8 @@ export interface FoodOption {
   /** Row id of a saved food, or the id of a common food. */
   ref: number | string;
   name: string;
+  /** What it was called before; entries logged back then still carry that name. */
+  formerName?: string;
   keywords: string;
   category?: string;
   /** e.g. "1 large egg"; saved foods have none. */
@@ -162,9 +180,17 @@ export function searchOptions<T extends FoodOption>(foods: readonly T[], query: 
     .sort((a, b) => rank(a) - rank(b));
 }
 
+/** Finds foods by the name an entry was logged under. Current names win over former ones, then earlier foods over later. */
+export function foodsByName<T extends FoodOption>(foods: readonly T[]): Map<string, T> {
+  const byName = new Map<string, T>();
+  for (const f of foods) if (!byName.has(f.name)) byName.set(f.name, f);
+  for (const f of foods) if (f.formerName && !byName.has(f.formerName)) byName.set(f.formerName, f);
+  return byName;
+}
+
 /**
  * The most recently logged foods, then the most often logged ones. History is
- * matched by name; earlier entries in `foods` win when two share a name.
+ * matched by name, and a renamed food counts under both of its names.
  */
 export function recentAndFrequent<T extends FoodOption>(
   history: readonly { name: string; count: number; last: number }[],
@@ -172,12 +198,18 @@ export function recentAndFrequent<T extends FoodOption>(
   recent = 4,
   total = 8,
 ): T[] {
-  const byName = new Map<string, T>();
-  for (const f of foods) if (!byName.has(f.name)) byName.set(f.name, f);
-  const known = history.filter((h) => byName.has(h.name));
+  const byName = foodsByName(foods);
+  const merged = new Map<string, { food: T; count: number; last: number }>();
+  for (const h of history) {
+    const food = byName.get(h.name);
+    if (!food) continue;
+    const before = merged.get(food.key);
+    merged.set(food.key, { food, count: h.count + (before?.count ?? 0), last: Math.max(h.last, before?.last ?? 0) });
+  }
+  const known = [...merged.values()];
   const newest = [...known].sort((a, b) => b.last - a.last).slice(0, recent);
   const often = known.filter((h) => !newest.includes(h)).sort((a, b) => b.count - a.count || b.last - a.last);
-  return [...newest, ...often].slice(0, total).map((h) => byName.get(h.name)!);
+  return [...newest, ...often].slice(0, total).map((h) => h.food);
 }
 
 /** Values for one serving, from a label that may give them per 100 g. Without a weight, 100 g is the serving. */

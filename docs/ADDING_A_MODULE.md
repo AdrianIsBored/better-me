@@ -37,9 +37,12 @@ That's it for wiring: it now shows on **Today**, in **Settings → Modules** (wi
 | `migrations` | `CREATE TABLE gym_…`. To change a table later, **add** `{ version: 2, … }`, never edit version 1. |
 | `tables` | Every table you created, so backups include it. |
 | `settings` | Fields of type `number`, `boolean`, `time`, `text`, `select`. Use `visibleIf` to show a field only when another has a value. Read with `ctx.settings.get('key')`. |
-| `TodayCard` | Optional: leave it out if the module only has a page. A component receiving `{ ctx, dateKey, refreshKey }`. Re-query in `useAsync(..., [dateKey, refreshKey])`. |
+| `TodayCard` | Optional: leave it out if the module only has a page. A component receiving `{ ctx, dateKey, refreshKey, open, onToggle }`, built with `<TodayRow>`: daily actions in `always`, the rest inside, opened in place. Re-query in `useAsync(..., [dateKey, refreshKey])`. |
 | `page` | Optional full tab of its own. Also add a file in `src/app/(tabs)/` that renders `ModuleTab`, and a trigger in its `_layout.tsx` (see `gym.tsx`). |
 | `screens` | `{ history: { title, component } }` → reachable at `/m/gym/history` with `router.push({ pathname: '/m/[module]/[screen]', params: { module: 'gym', screen: 'history' } })`. |
+| `TodayDial` + `TodayDetails` | Optional, instead of `TodayCard`: a compact dial at the top of Today (`<DialTile>`), and what opens under it. For things logged many times a day. |
+| `screens.*.unlisted` | `true` for a screen that needs an id or similar, so module settings don't list it. |
+| `settings[].section` | Heading to group fields under. |
 | `screens.*.sheet` | `true` slides the screen up over the page. The screen adds its own close button (see `MealsAddScreen`). |
 | `dailySummary` | Return `{ value, target, unit, short }` to appear in the overall ring, streaks and the widget. Return `null` if there's no daily goal. |
 | `widgetNote` | Return `{ text, caption }` to feed the **Verse of the day** widget. It's asked for the next 7 days, so it must work for future dates. Only the first enabled module that has one is used. |

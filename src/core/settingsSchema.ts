@@ -6,6 +6,8 @@ interface Base<K extends string> {
   key: K;
   label: string;
   help?: string;
+  /** Heading to group this field under. Fields of one section must follow each other. */
+  section?: string;
   /** Hide this field unless another field has a given value. */
   visibleIf?: { key: string; equals: SettingValue };
 }

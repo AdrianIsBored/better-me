@@ -5,7 +5,7 @@ import { toDateKey, type DateKey } from '@/core/time';
 
 import { servingsOf, type BasketItem } from './basket';
 import { COMMON_FOODS, commonFood } from './commonFoods';
-import { defaultSlot, proteinTarget, type FoodOption, type MealOffsets, type MealSlot } from './logic';
+import { defaultSlot, foodsByName, proteinTarget, type FoodOption, type MealOffsets, type MealSlot } from './logic';
 
 export const MODULE_ID = 'meals';
 
@@ -274,12 +274,12 @@ export async function lastMeal(
     [meal, meal, today],
   );
   if (!entries.length) return null;
-  const foods = await allFoods(ctx);
+  const byName = foodsByName(await allFoods(ctx));
   const sums = new Map<string, { name: string; known?: FoodOption; weighed: boolean; servings: number; protein: number; calories: number; grams: number; gramServings: number }>();
   for (const e of entries) {
-    const known = foods.find((f) => f.name === e.name);
+    const known = byName.get(e.name);
     const key = known?.key ?? `past:${e.name}`;
-    const sum = sums.get(key) ?? { name: e.name, known, weighed: !!e.grams, servings: 0, protein: 0, calories: 0, grams: 0, gramServings: 0 };
+    const sum = sums.get(key) ?? { name: known?.name ?? e.name, known, weighed: !!e.grams, servings: 0, protein: 0, calories: 0, grams: 0, gramServings: 0 };
     sum.servings += e.servings;
     sum.protein += e.protein;
     sum.calories += e.calories;
@@ -310,6 +310,12 @@ export function getEntry(ctx: ModuleContext, id: number) {
   return ctx.db.getFirstAsync<Entry>('SELECT * FROM meals_entries WHERE id = ?', [id]);
 }
 
+/** Entries of that day changed or went away. */
+async function edited(ctx: ModuleContext, date: DateKey) {
+  await ctx.progress.correct(MODULE_ID, date, (await totalsFor(ctx, date)).protein);
+  ctx.progress.changed(MODULE_ID, date);
+}
+
 /** `protein` and `calories` are totals for the entry. */
 export async function updateEntry(
   ctx: ModuleContext,
@@ -323,15 +329,15 @@ export async function updateEntry(
     'UPDATE meals_entries SET date = ?, meal = ?, name = ?, servings = ?, protein = ?, calories = ?, grams = ? WHERE id = ?',
     [e.date, e.meal, e.name.trim() || 'Quick add', e.servings, e.protein, e.calories, e.grams, id],
   );
-  ctx.progress.changed(MODULE_ID, e.date);
-  if (old.date !== e.date) ctx.progress.changed(MODULE_ID, old.date);
+  await edited(ctx, e.date);
+  if (old.date !== e.date) await edited(ctx, old.date);
 }
 
 export async function deleteEntry(ctx: ModuleContext, id: number) {
   const row = await getEntry(ctx, id);
   if (!row) return;
   await ctx.db.runAsync('DELETE FROM meals_entries WHERE id = ?', [id]);
-  ctx.progress.changed(MODULE_ID, row.date);
+  await edited(ctx, row.date);
 }
 
 /** Takes back the last thing logged: one entry, or everything submitted together from the menu. */
@@ -341,7 +347,7 @@ export async function undoLast(ctx: ModuleContext, date: DateKey) {
      AND ts = (SELECT ts FROM meals_entries WHERE date = ? ORDER BY id DESC LIMIT 1)`,
     [date, date],
   );
-  ctx.progress.changed(MODULE_ID, date);
+  await edited(ctx, date);
 }
 
 export function entriesFor(ctx: ModuleContext, date: DateKey): Promise<Entry[]> {

@@ -2,8 +2,8 @@ import type { ModuleContext, NotificationRequestContext } from '@/core/module';
 import { Priority, type NotificationCandidate, type NotificationCategoryDef } from '@/core/notifications/types';
 import { toDateKey } from '@/core/time';
 
-import { STORIES } from './content/stories';
-import { allReads, MODULE_ID } from './data';
+import { READING_ORDER } from './content/series';
+import { allReads, MODULE_ID, readUrl } from './data';
 import { planReadingReminder, readOn, storyFor } from './logic';
 
 export const BIBLE_CATEGORY = 'bible_reminder';
@@ -30,7 +30,7 @@ export async function requestBibleReminders(ctx: NotificationRequestContext): Pr
       snoozeUntil: day.dateKey === today && snoozeRaw ? new Date(snoozeRaw) : null,
     });
     if (!at) continue;
-    const story = storyFor(STORIES, reads, day.dateKey);
+    const story = storyFor(READING_ORDER, reads, day.dateKey);
     out.push({
       key: `bible:${day.dateKey}:read`,
       moduleId: MODULE_ID,
@@ -39,7 +39,7 @@ export async function requestBibleReminders(ctx: NotificationRequestContext): Pr
       body: `${story.title} · ${story.reference}`,
       priority: Priority.high,
       categoryId: BIBLE_CATEGORY,
-      data: { url: '/m/bible/read' },
+      data: { url: readUrl(story.id) },
     });
   }
   return out;

@@ -16,16 +16,20 @@ export default function SettingsScreen() {
 
   return (
     <Screen title="Settings">
-      <SectionTitle>You & your day</SectionTitle>
-      <SettingsForm namespace="core" />
+      <SettingsForm
+        namespace="core"
+        footer={{
+          section: 'Reminders',
+          rows: <Row title="See what's scheduled" onPress={() => router.push('/settings/notifications')} last />,
+        }}
+      />
 
-      <SectionTitle>Modules</SectionTitle>
+      <SectionTitle>What you track</SectionTitle>
       <Group>
         {mods.map((m, i) => (
           <Row
             key={m.id}
             title={m.name}
-            subtitle={m.description}
             icon={m.icon}
             iconColor={m.color}
             last={i === mods.length - 1}
@@ -41,16 +45,11 @@ export default function SettingsScreen() {
           />
         ))}
       </Group>
-      <Txt variant="caption" style={{ marginLeft: 4 }}>Tap a module for its settings. Switching one off keeps its data.</Txt>
+      <Txt variant="caption" style={{ marginLeft: 4 }}>Tap one for its settings. Switching it off keeps its data.</Txt>
 
-      <SectionTitle>Data & notifications</SectionTitle>
+      <SectionTitle>App</SectionTitle>
       <Group>
-        <Row title="Backup & restore" icon="externaldrive.fill" iconColor="#6B7280" onPress={() => router.push('/settings/backup')} />
-        <Row title="Scheduled reminders" icon="bell.badge.fill" iconColor="#E8833A" onPress={() => router.push('/settings/notifications')} last />
-      </Group>
-
-      <SectionTitle>About</SectionTitle>
-      <Group>
+        <Row title="Backup & restore" onPress={() => router.push('/settings/backup')} />
         <Row title="Version" value={`${Constants.expoConfig?.version ?? '?'} (${String(Constants.expoConfig?.extra?.variant ?? 'dev')})`} />
         <Row title="Widget diagnostics" value={isExpoGo ? 'Not in Expo Go' : undefined} onPress={() => router.push('/settings/widget')} last />
       </Group>

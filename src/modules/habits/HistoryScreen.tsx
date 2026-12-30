@@ -1,56 +1,54 @@
+import { useState } from 'react';
 import { View } from 'react-native';
 import type { SFSymbol } from 'sf-symbols-typescript';
 
 import { useAsync, useRefreshKey } from '@/core/CoreProvider';
 import type { ModuleContext } from '@/core/module';
-import { spacing, useTheme } from '@/core/theme';
-import { addDays, dateKeyRange, weekday } from '@/core/time';
+import { spacing } from '@/core/theme';
+import { fromDateKey, type DateKey } from '@/core/time';
+import { Chip } from '@/core/ui/Chip';
 import { Card, Icon, Screen, Txt } from '@/core/ui/primitives';
 import { useToday } from '@/core/ui/useToday';
+import { CheckButton } from '@/core/ui/wheels';
+import { YearGrid } from '@/core/ui/YearGrid';
+import { gridStart } from '@/core/ui/yearGridLogic';
 
-import { allHabits, doneBetween } from './data';
-import { dayState, habitStreak, type DayState, type Habit } from './logic';
+import { allHabits, doneBetween, setChecked } from './data';
+import { dayText, editableChecks, habitLevels, habitStreak, SLOT_LABEL, type Habit } from './logic';
 
-const STATE_LABEL: Record<DayState, string> = {
-  done: 'done',
-  partial: 'partly done',
-  missed: 'not ticked',
-  open: 'still to do',
-  off: 'day off',
-};
+const dateText = (date: DateKey) =>
+  fromDateKey(date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 
+/** One habit's year at a time. Tap a day to see or correct it. */
 export function HistoryScreen({ ctx }: { ctx: ModuleContext }) {
   const refreshKey = useRefreshKey();
   const today = useToday();
-  // Four calendar weeks, Sunday first, ending with this one.
-  const first = addDays(today, -weekday(today) - 21);
+  const [picked, setPicked] = useState<number | null>(null);
   const data = useAsync(async () => {
     const habits = (await allHabits(ctx)).filter((h) => !h.archived && h.versions.length);
     return { habits, done: await doneBetween(ctx, '0000-01-01', today) };
   }, [refreshKey, today]);
 
+  if (!data) return <Screen><Txt variant="secondary">Loading…</Txt></Screen>;
+  const habit = data.habits.find((h) => h.id === picked) ?? data.habits[0];
+  if (!habit) return <Screen><Txt variant="secondary">No habits yet.</Txt></Screen>;
+
   return (
     <Screen>
-      <Txt variant="caption">Last four weeks. Filled means done, a dot is a day off.</Txt>
-      {data && !data.habits.length ? <Txt variant="secondary">No habits yet.</Txt> : null}
-      {data?.habits.map((h) => (
-        <Grid key={h.id} habit={h} first={first} today={today} done={data.done} />
-      ))}
+      {data.habits.length > 1 ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
+          {data.habits.map((h) => (
+            <Chip key={h.id} label={h.name} selected={h.id === habit.id} color={h.color} onPress={() => setPicked(h.id)} />
+          ))}
+        </View>
+      ) : null}
+      <HabitYear ctx={ctx} habit={habit} today={today} done={data.done} />
     </Screen>
   );
 }
 
-function Grid({ habit, first, today, done }: { habit: Habit; first: string; today: string; done: Set<string> }) {
-  const t = useTheme();
-  const days = dateKeyRange(first, addDays(first, 27));
+function HabitYear({ ctx, habit, today, done }: { ctx: ModuleContext; habit: Habit; today: DateKey; done: Set<string> }) {
   const streak = habitStreak(habit, today, done);
-  const fill: Record<DayState, string> = {
-    done: habit.color,
-    partial: `${habit.color}66`,
-    missed: t.track,
-    open: 'transparent',
-    off: 'transparent',
-  };
   return (
     <Card>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
@@ -58,33 +56,28 @@ function Grid({ habit, first, today, done }: { habit: Habit; first: string; toda
         <Txt variant="headline" style={{ flex: 1 }}>{habit.name}</Txt>
         {streak > 1 ? <Txt variant="caption">{`${streak} in a row`}</Txt> : null}
       </View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: spacing.xs }}>
-        {days.map((d) => {
-          const state = d > today ? null : dayState(habit, d, today, done);
-          return (
-            <View
-              key={d}
-              accessible={state != null}
-              accessibilityLabel={state ? `${d}, ${STATE_LABEL[state]}` : undefined}
-              style={{ width: `${100 / 7}%`, height: 24, alignItems: 'center', justifyContent: 'center' }}>
-              {state === 'off' ? (
-                <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: t.textTertiary }} />
-              ) : state ? (
-                <View
-                  style={{
-                    width: 22,
-                    height: 22,
-                    borderRadius: 7,
-                    backgroundColor: fill[state],
-                    borderWidth: state === 'open' ? 1.5 : 0,
-                    borderColor: habit.color,
-                  }}
-                />
-              ) : null}
-            </View>
-          );
-        })}
-      </View>
+      <YearGrid
+        today={today}
+        levels={habitLevels(habit, gridStart(today), today, done)}
+        isOff={(date) => ['day off', 'not started yet'].includes(dayText(habit, date, today, done))}
+        color={habit.color}
+        label={`${habit.name}, last year`}
+        describe={(date) => `${dateText(date)} · ${dayText(habit, date, today, done)}`}
+        hint="Filled means done, faint means a day off. Tap a day to see or correct it.">
+        {(date) =>
+          editableChecks(habit, date, done).map((c) => (
+            <CheckButton
+              key={c.slot}
+              checked={c.done}
+              color={habit.color}
+              size={28}
+              accessibilityLabel={`${habit.name}, ${c.slot}, ${dateText(date)}`}
+              onPress={() => void setChecked(ctx, [{ habitId: habit.id, slot: c.slot }], date, !c.done)}>
+              <Txt style={{ flex: 1 }}>{SLOT_LABEL[c.slot]}</Txt>
+            </CheckButton>
+          ))
+        }
+      </YearGrid>
     </Card>
   );
 }

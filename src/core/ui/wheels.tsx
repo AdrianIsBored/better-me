@@ -60,14 +60,14 @@ function adjustable(label: string, spoken: string, nudge: (direction: 1 | -1) =>
   };
 }
 
-const ARC = 8;
-const GAP = 6;
-const RING = 34;
-/** From the outer edge to the inside of the ring: everything here turns the dial. */
-const BAND = ARC + GAP + RING;
+/** Thinner on a small dial, to leave room for the number. `band` runs from the outer edge to the inside of the ring: everything there turns the dial. */
+const dialShape = (size: number) => {
+  const [arc, gap, ring] = size < 200 ? [6, 4, 28] : [8, 6, 34];
+  return { arc, gap, ring, band: arc + gap + ring };
+};
 
 /** Space for the middle of a dial of this size. */
-export const dialCentre = (size: number) => size - 2 * BAND - spacing.md;
+export const dialCentre = (size: number) => size - 2 * dialShape(size).band - spacing.sm;
 
 /** A ring you turn with a finger. Clockwise adds, anticlockwise takes away, for as many turns as you like. */
 export function DialWheel({
@@ -86,6 +86,7 @@ export function DialWheel({
 }: DialWheelProps) {
   const t = useTheme();
   const accent = color ?? t.accent;
+  const { arc, gap, ring, band } = dialShape(size);
   const { position, index, grab, nudge } = useWheel({ value, onChange, min, max, step });
   const last = maxIndex({ min, max, step });
   const radiansPerClick = (step / perTurn) * Math.PI * 2;
@@ -102,7 +103,7 @@ export function DialWheel({
       'worklet';
       const touch = e.changedTouches[0];
       // Outside the ring this isn't ours: let the page scroll.
-      if (e.numberOfTouches === 1 && touch && !isOnRing(touch.x, touch.y, size, BAND)) GestureStateManager.fail(e.handlerTag);
+      if (e.numberOfTouches === 1 && touch && !isOnRing(touch.x, touch.y, size, band)) GestureStateManager.fail(e.handlerTag);
     },
     onBegin: (e) => {
       'worklet';
@@ -138,7 +139,7 @@ export function DialWheel({
   const turn = useAnimatedStyle(() => ({ transform: [{ rotate: `${position.get() * radiansPerClick}rad` }] }));
 
   const middle = size / 2;
-  const ringRadius = middle - ARC - GAP - RING / 2;
+  const ringRadius = middle - arc - gap - ring / 2;
   const box = { width: size, height: size };
 
   return (
@@ -148,13 +149,13 @@ export function DialWheel({
         <GestureDetector gesture={pan}>
           <View style={box} {...adjustable(accessibilityLabel, formatValue(value), nudge)}>
             <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-              <ProgressArc progress={progress} size={size} stroke={ARC} color={accent} />
+              <ProgressArc progress={progress} size={size} stroke={arc} color={accent} />
             </View>
             <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, turn]}>
               <Svg width={size} height={size}>
-                <Circle cx={middle} cy={middle} r={ringRadius} stroke={t.track} strokeWidth={RING} fill="none" />
+                <Circle cx={middle} cy={middle} r={ringRadius} stroke={t.track} strokeWidth={ring} fill="none" />
                 <DialTicks middle={middle} ringRadius={ringRadius} clicksPerTurn={perTurn / step} />
-                <Circle cx={middle} cy={middle - ringRadius} r={RING / 2 - 6} fill={accent} />
+                <Circle cx={middle} cy={middle - ringRadius} r={ring / 2 - 6} fill={accent} />
               </Svg>
             </Animated.View>
           </View>

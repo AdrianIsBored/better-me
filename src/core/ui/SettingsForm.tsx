@@ -1,5 +1,5 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Switch, TextInput, View } from 'react-native';
 
 import { useCore, useRefreshKey } from '../CoreProvider';
@@ -7,31 +7,51 @@ import type { SettingField, SettingValue } from '../settingsSchema';
 import { spacing, useTheme } from '../theme';
 import { Chip } from './Chip';
 import { textIn } from './contrast';
-import { Group, Row, Txt } from './primitives';
+import { Group, Row, SectionTitle, Txt } from './primitives';
 import { parseSetting } from './settingsInput';
 
-/** Renders a settings namespace from its schema. Used for core and every module. */
-export function SettingsForm({ namespace }: { namespace: string }) {
+/** Renders a settings namespace from its schema, one group per section. Used for core and every module. */
+export function SettingsForm({
+  namespace,
+  footer,
+}: {
+  namespace: string;
+  /** Extra rows at the end of a section's group. */
+  footer?: { section: string; rows: ReactNode };
+}) {
+  'use no memo'; // Settings are read while drawing, which the compiler would cache.
   const core = useCore();
-  const refresh = useRefreshKey(['settings:changed', 'backup:imported']);
+  useRefreshKey(['settings:changed', 'backup:imported']);
   const fields = core.settings.schema(namespace);
   const values = core.settings.all(namespace);
-  void refresh;
 
   const visible = fields.filter((f) => !f.visibleIf || values[f.visibleIf.key] === f.visibleIf.equals);
+  const sections = [...new Set(visible.map((f) => f.section))];
   return (
-    <Group>
-      {visible.map((f, i) => (
-        <Field
-          key={f.key}
-          field={f}
-          value={values[f.key]}
-          stored={() => core.settings.get(namespace, f.key)}
-          last={i === visible.length - 1}
-          onChange={(v) => core.settings.set(namespace, f.key, v)}
-        />
-      ))}
-    </Group>
+    <>
+      {sections.map((section) => {
+        const inSection = visible.filter((f) => f.section === section);
+        const extra = footer && footer.section === section ? footer.rows : null;
+        return (
+          <Fragment key={section ?? ''}>
+            {section ? <SectionTitle>{section}</SectionTitle> : null}
+            <Group>
+              {inSection.map((f, i) => (
+                <Field
+                  key={f.key}
+                  field={f}
+                  value={values[f.key]}
+                  stored={() => core.settings.get(namespace, f.key)}
+                  last={!extra && i === inSection.length - 1}
+                  onChange={(v) => core.settings.set(namespace, f.key, v)}
+                />
+              ))}
+              {extra}
+            </Group>
+          </Fragment>
+        );
+      })}
+    </>
   );
 }
 

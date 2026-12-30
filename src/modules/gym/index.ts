@@ -1,7 +1,8 @@
 import { defineModule } from '@/core/module';
 import { toDateKey } from '@/core/time';
 
-import { closeStaleWorkout, finishedOn, GYM_TABLES, gymMigrations, MODULE_ID, setGymDay, syncGymRule } from './data';
+import { closeStaleWorkout, GYM_TABLES, gymMigrations, MODULE_ID, setGymDay, syncGymRule } from './data';
+import { DaysScreen } from './DaysScreen';
 import { ExercisesScreen } from './ExercisesScreen';
 import { GYM_COLOR, GymCard } from './GymCard';
 import { GymPage } from './GymPage';
@@ -9,6 +10,7 @@ import { HistoryScreen } from './HistoryScreen';
 import { TRAINING } from './logic';
 import { gymCategories, onGymAction, requestGymReminders } from './notifications';
 import { gymSettings } from './settings';
+import { gymSummary } from './today';
 import { WorkoutScreen } from './WorkoutScreen';
 
 export default defineModule({
@@ -26,16 +28,13 @@ export default defineModule({
   TodayCard: GymCard,
   page: GymPage,
   screens: {
-    workout: { title: 'Workout', component: WorkoutScreen },
+    workout: { title: 'Workout', component: WorkoutScreen, unlisted: true },
     exercises: { title: 'Exercises', component: ExercisesScreen },
     history: { title: 'Gym history', component: HistoryScreen },
+    days: { title: 'Gym days', component: DaysScreen, sheet: true },
   },
 
-  async dailySummary(ctx, day) {
-    if (!day.dayTypes.includes(TRAINING)) return null;
-    const value = (await finishedOn(ctx, day.dateKey)) ? 1 : 0;
-    return { value, target: 1, unit: 'workout', short: `${value} / 1 workout` };
-  },
+  dailySummary: gymSummary,
 
   notifications: {
     categories: gymCategories,

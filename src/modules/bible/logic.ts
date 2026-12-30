@@ -28,24 +28,47 @@ export function verseFor<T>(dateKey: DateKey, verses: readonly T[]): T {
   return verses[verseIndex(dateKey, verses.length)];
 }
 
+/** Stories read in the current round. A new, empty round starts once every story has been read. */
+export function currentRound(stories: readonly { id: string }[], reads: readonly ReadRecord[]): Set<string> {
+  const known = new Set(stories.map((s) => s.id));
+  const round = new Set<string>();
+  for (const r of reads.filter((x) => known.has(x.storyId)).sort((a, b) => a.ts - b.ts)) {
+    round.add(r.storyId);
+    if (round.size === known.size) round.clear();
+  }
+  return round;
+}
+
 /**
- * The first story not yet read in the current round, judged by what was read
- * before `dateKey` — so it stays put for the whole day. A new round starts
- * once every story has been read.
+ * The first story, in the given order, not yet read in the current round. Judged
+ * by what was read before `dateKey`, so it stays put for the whole day.
  */
 export function storyFor<T extends { id: string }>(
   stories: readonly T[],
   reads: readonly ReadRecord[],
   dateKey: DateKey,
 ): T {
-  const known = new Set(stories.map((s) => s.id));
-  const round = new Set<string>();
-  const earlier = reads.filter((r) => r.date < dateKey && known.has(r.storyId)).sort((a, b) => a.ts - b.ts);
-  for (const r of earlier) {
-    round.add(r.storyId);
-    if (round.size === known.size) round.clear();
-  }
+  const round = currentRound(stories, reads.filter((r) => r.date < dateKey));
   return stories.find((s) => !round.has(s.id)) ?? stories[0];
+}
+
+/**
+ * What to read after finishing `storyId`: the next unread story of its series,
+ * then earlier ones that were skipped, then the first unread of any series.
+ * Null when that story completed the round.
+ */
+export function storyAfter<T extends { id: string }>(
+  series: readonly { stories: readonly T[] }[],
+  reads: readonly ReadRecord[],
+  storyId: string,
+): T | null {
+  const all = series.flatMap((s) => s.stories);
+  const round = currentRound(all, reads);
+  if (round.size === 0) return null;
+  const own = series.find((s) => s.stories.some((x) => x.id === storyId))?.stories ?? [];
+  const at = own.findIndex((s) => s.id === storyId);
+  const candidates = [...own.slice(at + 1), ...own.slice(0, Math.max(0, at)), ...all];
+  return candidates.find((s) => s.id !== storyId && !round.has(s.id)) ?? null;
 }
 
 export function readOn(reads: readonly ReadRecord[], dateKey: DateKey): boolean {

@@ -3,7 +3,7 @@ import { defineModule } from '@/core/module';
 import { MODULE_ID, targetFor, totalFor, waterMigrations } from './data';
 import { formatMl } from './logic';
 import { onWaterAction, requestWaterReminders, waterCategories } from './notifications';
-import { WATER_COLOR, WaterCard } from './WaterCard';
+import { WATER_COLOR, WaterDetails, WaterDial } from './WaterDial';
 import { WaterHistoryScreen } from './WaterHistoryScreen';
 
 export default defineModule({
@@ -42,7 +42,8 @@ export default defineModule({
     { key: 'notifyAmountB', type: 'number', label: 'Notification button 2', unit: 'ml', default: 500, min: 10, max: 2000 },
   ],
 
-  TodayCard: WaterCard,
+  TodayDial: WaterDial,
+  TodayDetails: WaterDetails,
   screens: {
     history: { title: 'Water', component: WaterHistoryScreen },
   },
@@ -50,7 +51,12 @@ export default defineModule({
   async dailySummary(ctx, day) {
     const target = targetFor(ctx, day);
     const { total } = await totalFor(ctx, day.dateKey);
-    return { value: total, target, unit: 'ml', short: `${formatMl(total)} / ${formatMl(target)}` };
+    return {
+      value: total,
+      target,
+      unit: 'ml',
+      short: `${formatMl(total)} / ${formatMl(target)}`,
+    };
   },
 
   notifications: {

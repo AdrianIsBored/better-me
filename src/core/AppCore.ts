@@ -210,7 +210,9 @@ export class AppCore {
     actionId: string; // 'default' for a body tap
     data: Record<string, unknown>;
   }): Promise<string | null> {
-    const fresh = await this.scheduler.claimResponse(`${r.notificationId}|${r.actionId}`);
+    // The time is part of it: a snoozed reminder comes back under the same id and can be snoozed again.
+    const at = r.data.__at === undefined ? '' : `|${String(r.data.__at)}`;
+    const fresh = await this.scheduler.claimResponse(`${r.notificationId}|${r.actionId}${at}`);
     if (!fresh) return null;
     const moduleId = typeof r.data.__module === 'string' ? r.data.__module : null;
     if (moduleId === 'core') {
@@ -254,13 +256,20 @@ export class AppCore {
     }, 250);
   }
 
-  /** Records today's progress for streaks and pushes it to the widget. */
-  async syncProgress(): Promise<void> {
+  /** Records today's progress, so streaks read after this include it. */
+  async recordToday(): Promise<TodaySummary[]> {
     const today = toDateKey(this.now());
     const summaries = await this.todaySummaries(today);
     for (const { module, summary } of summaries) await this.progress.record(module.id, today, summary.value, summary.target);
     const ids = summaries.map((s) => s.module.id);
     for (const m of this.registry.enabledModules()) if (!ids.includes(m.id)) await this.progress.clear(m.id, today);
+    return summaries;
+  }
+
+  /** Records today's progress for streaks and pushes it to the widget. */
+  async syncProgress(): Promise<void> {
+    const today = toDateKey(this.now());
+    const summaries = await this.recordToday();
     const overall = await this.overallStreak(today);
     const ratio = (s: DailySummary) => (s.target > 0 ? Math.min(1, s.value / s.target) : 0);
     this.onWidgetData({

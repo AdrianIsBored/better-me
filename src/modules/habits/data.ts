@@ -83,6 +83,11 @@ export const habitsMigrations: Migration[] = [
       }
     },
   },
+  {
+    version: 3,
+    name: 'follow-up reminders',
+    up: 'ALTER TABLE habits_reminders ADD COLUMN followup_at INTEGER;',
+  },
 ];
 
 interface HabitRow {
@@ -120,14 +125,18 @@ export async function summaryFor(ctx: ModuleContext, date: DateKey) {
   const checks = await checksFor(ctx, date);
   if (!checks.length) return null;
   const done = checks.filter((c) => c.done).length;
-  return { value: done, target: checks.length, unit: 'habits', short: shortSummary(done, checks.length) };
+  return {
+    value: done,
+    target: checks.length,
+    unit: 'habits',
+    short: shortSummary(done, checks.length),
+  };
 }
 
 async function changed(ctx: ModuleContext, date: DateKey, now = new Date()) {
-  // Core only records today, so a late tick from yesterday's reminder is recorded here.
   if (date < toDateKey(now)) {
     const s = await summaryFor(ctx, date);
-    if (s) await ctx.progress.record(MODULE_ID, date, s.value, s.target);
+    if (s) await ctx.progress.correct(MODULE_ID, date, s.value, s.target);
   }
   ctx.progress.changed(MODULE_ID, date);
 }

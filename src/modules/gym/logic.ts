@@ -1,14 +1,8 @@
 /** Pure Gym logic: no React, no database. */
 import type { DayWindow } from '@/core/schedule/dayWindow';
-import { addDays, weekday, type DateKey } from '@/core/time';
 
 export const TRAINING = 'training';
 export const SNOOZE_MIN = 30;
-
-/** Monday of the week containing `day`. */
-export function weekStart(day: DateKey): DateKey {
-  return addDays(day, -((weekday(day) + 6) % 7));
-}
 
 /** The day types for one day with the gym flag switched, keeping every other type. */
 export function withTraining(types: string[], on: boolean): string[] {
@@ -49,6 +43,38 @@ export function formatSet(s: SetValue, bodyweight: boolean): string {
   return s.weight > 0 ? `+${s.weight} kg × ${s.reps}` : `${s.reps} reps`;
 }
 
+/** Several sets on one line: "3 × 10 at 40 kg" when they are all the same, otherwise each of them. */
+export function formatSets(sets: SetValue[], bodyweight: boolean): string {
+  const [first] = sets;
+  if (sets.length < 2 || sets.some((s) => s.weight !== first.weight || s.reps !== first.reps)) {
+    return sets.map((s) => formatSet(s, bodyweight)).join(', ');
+  }
+  const same = `${sets.length} × ${first.reps}`;
+  if (!bodyweight) return `${same} at ${first.weight} kg`;
+  return first.weight > 0 ? `${same} at +${first.weight} kg` : same;
+}
+
+export const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
+export const sessionsText = (done: number, goal: number) => `${done} of ${count(goal, 'session')} this week`;
+
+/** Monday first; numbers are JS weekdays. */
+export const WEEK = [
+  { day: 1, name: 'Monday' },
+  { day: 2, name: 'Tuesday' },
+  { day: 3, name: 'Wednesday' },
+  { day: 4, name: 'Thursday' },
+  { day: 5, name: 'Friday' },
+  { day: 6, name: 'Saturday' },
+  { day: 0, name: 'Sunday' },
+];
+
+export function weekdaysText(days: number[]): string {
+  if (days.length === 0) return 'None chosen';
+  if (days.length === 7) return 'Every day';
+  return WEEK.filter((w) => days.includes(w.day)).map((w) => w.name.slice(0, 3)).join(', ');
+}
+
 export function formatRest(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
@@ -68,31 +94,27 @@ export function reminderTime(args: {
   return new Date(at);
 }
 
-export const GRID_WEEKS = 53;
-
-export interface GridDay {
-  date: DateKey;
-  /** Column (week, oldest first) and row (Monday first). */
-  col: number;
-  row: number;
-  /** 0 = didn't go, 1–4 = went, darker for more sets. */
-  level: number;
+/** 1–4 per gym day, darker for more sets. A day marked by hand (no sets) is the lightest. */
+export function setLevels(sets: ReadonlyMap<string, number>): Map<string, number> {
+  const max = Math.max(1, ...sets.values());
+  return new Map([...sets].map(([date, n]) => [date, Math.max(1, Math.ceil((n / max) * 4))]));
 }
 
-/** A year of gym days laid out like GitHub's contribution graph, ending today. */
-export function gymGrid(today: DateKey, sets: ReadonlyMap<DateKey, number>): { days: GridDay[]; months: { col: number; date: DateKey }[] } {
-  const first = addDays(weekStart(today), -7 * (GRID_WEEKS - 1));
-  const max = Math.max(1, ...sets.values());
-  const days: GridDay[] = [];
-  const months: { col: number; date: DateKey }[] = [];
-  for (let i = 0; ; i++) {
-    const date = addDays(first, i);
-    if (date > today) break;
-    const n = sets.get(date);
-    const col = Math.floor(i / 7);
-    days.push({ date, col, row: i % 7, level: n === undefined ? 0 : Math.max(1, Math.ceil((n / max) * 4)) });
-    // Label the week containing the 1st, unless it would run off the right edge.
-    if (date.endsWith('-01') && col < GRID_WEEKS - 2) months.push({ col, date });
-  }
-  return { days, months };
+/**
+ * Up to `max` workouts, the one done longest ago first, so Push, Pull and Legs take turns.
+ * Starters only fill the places your own routines leave.
+ */
+export function suggestWorkouts<T extends { name: string }>(
+  own: readonly T[],
+  starters: readonly T[],
+  lastDone: ReadonlyMap<string, string>,
+  max = 3,
+): (T & { last?: string })[] {
+  const names = new Set(own.map((w) => w.name));
+  const rotate = (list: readonly T[]) =>
+    list
+      .map((w) => ({ ...w, last: lastDone.get(w.name) }))
+      .sort((a, b) => (a.last ?? '').localeCompare(b.last ?? ''));
+  const spare = starters.filter((s) => !names.has(s.name)).slice(0, Math.max(0, max - own.length));
+  return [...rotate(own), ...rotate(spare)].slice(0, max);
 }
