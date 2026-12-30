@@ -34,7 +34,8 @@
   without the App Group the widgets need, so they stay blank. iloader should sign it correctly, but as of
   30 Dec 2026 Apple drops its sign-in (version 2.4.8, two servers, two networks). Retry when iloader updates,
   then update `docs/INSTALL.md`.
-- **Try 0.2.0 on the phone**: Meals and Bible have only been tested on the PC so far.
+- **Weekly re-sign**: 0.2.0 was installed with Sideloadly on 30 Dec 2026 (it still signs in after Apple's 26 Dec change).
+  Reinstall the same `.ipa` within 7 days, by 6 Jan 2027, to keep the app opening.
 
 ## Ideas backlog
 
