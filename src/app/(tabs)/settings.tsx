@@ -1,7 +1,6 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
-import { Switch, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Switch } from 'react-native';
 
 import { useCore, useRefreshKey } from '@/core/CoreProvider';
 import { useTheme } from '@/core/theme';
@@ -12,16 +11,11 @@ import { isExpoGo } from '@/core/widgetSync';
 export default function SettingsScreen() {
   const core = useCore();
   const t = useTheme();
-  const insets = useSafeAreaInsets();
   useRefreshKey(['module:toggled']);
   const mods = core.registry.modules;
 
   return (
-    <Screen>
-      <View style={{ paddingTop: insets.top }}>
-        <Txt variant="big">Settings</Txt>
-      </View>
-
+    <Screen title="Settings">
       <SectionTitle>You & your day</SectionTitle>
       <SettingsForm namespace="core" />
 
@@ -38,6 +32,7 @@ export default function SettingsScreen() {
             onPress={() => router.push({ pathname: '/settings/module/[id]', params: { id: m.id } })}
             right={
               <Switch
+                accessibilityLabel={`${m.name} module`}
                 value={core.registry.isEnabled(m.id)}
                 onValueChange={(v) => void core.registry.setEnabled(m.id, v)}
                 trackColor={{ true: t.accent }}

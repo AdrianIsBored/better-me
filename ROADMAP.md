@@ -28,6 +28,16 @@
 - 66 verses of the day (World English Bible) and a separate **Verse of the day** widget holding a week of verses.
 - Tapping a notification now opens the matching screen.
 
+### Stage 5 — Gym, Habits, Bible page, wheels (0.3.0)
+- **Gym** tab: workouts and sets with last time and bests, routines, chosen weekdays or a one-off "Gym today" (shared as the
+  `training` day type, so Water adds its extra), weekly goal, one reminder, and a year grid of gym days in GitHub style.
+- **Habits**: teeth and face morning and evening, Tretinoin as a prescription item with no schedule until the user enters
+  their prescriber's nights. At most one grouped reminder per slot; names can be hidden on the Lock Screen.
+- **Bible** has its own tab.
+- **Wheels** with haptic clicks: a dial for water, rulers for servings, protein, calories, weight and reps.
+- 105 common foods (USDA SR Legacy values, typical serving weights).
+- Defaults chosen without asking, all changeable: no gym days set, no calorie target, water is logged only on "Log".
+
 ## Next
 
 - **Stage 2 — finish the widgets**: the app and reminders install and work with Sideloadly, but its free tier signs
@@ -39,9 +49,9 @@
 
 ## Ideas backlog
 
-- Gym (training days via the Schedule service → more water/protein automatically)
+- More protein on training days (Water already adds its extra)
 - Advanced calendar: weekly planner, time blocks, "if gym day then…" rules, agenda across modules
-- Habits (yes/no or counter) with reminders
+- Water that fills up behind the dial; a Today that changes with the time of day; a perfect-day grid
 - Sleep / wind-down routine; journal & gratitude; weekly review & charts; motivation quotes
 - Sick-day / skip-day mode (streak skip days are already supported in the streak logic)
 - Weekly "back up your data" reminder; automatic backup to Files

@@ -3,7 +3,8 @@ import type { ModuleContext } from '@/core/module';
 import type { DayInfo } from '@/core/schedule/ScheduleService';
 import { toDateKey, type DateKey } from '@/core/time';
 
-import { defaultSlot, proteinTarget, type MealOffsets, type MealSlot } from './logic';
+import { COMMON_FOODS, commonFood } from './commonFoods';
+import { defaultSlot, proteinTarget, type FoodOption, type MealOffsets, type MealSlot } from './logic';
 
 export const MODULE_ID = 'meals';
 
@@ -62,18 +63,54 @@ export type Source = 'app' | 'notification';
 
 /** Where notification button titles are cached (categories are built synchronously). */
 export const NOTIFY_FOODS_KEY = 'notifyFoods';
-export type NotifyFood = { id: number; name: string };
+/** A number is a saved food, a string a common one. */
+export type NotifyFood = { id: number | string; name: string };
 
 export function notifyFoods(ctx: ModuleContext): NotifyFood[] {
   return ctx.settingsStore.getRaw<NotifyFood[]>(MODULE_ID, NOTIFY_FOODS_KEY, []);
 }
 
-/** Writing outside the "state" namespace makes core re-register the notification buttons. */
-export async function syncNotifyFoods(ctx: ModuleContext) {
-  const next = await ctx.db.getAllAsync<NotifyFood>(
-    'SELECT id, name FROM meals_foods WHERE favourite = 1 AND archived = 0 ORDER BY id LIMIT 2',
+/** Favourited common foods live with the settings, so they are part of backups without a new table. */
+export const COMMON_FAVOURITES_KEY = 'commonFavourites';
+
+export function commonFavourites(ctx: ModuleContext): string[] {
+  return ctx.settingsStore.getRaw<string[]>(MODULE_ID, COMMON_FAVOURITES_KEY, []).filter((id) => commonFood(id));
+}
+
+export function savedOption(f: Food): FoodOption {
+  return {
+    key: `saved:${f.id}`,
+    ref: f.id,
+    name: f.name,
+    keywords: '',
+    step: 0.5,
+    protein: f.protein,
+    calories: f.calories,
+    favourite: !!f.favourite,
+  };
+}
+
+/** Saved foods first, then every common food with its favourite flag. */
+export async function allFoods(ctx: ModuleContext): Promise<FoodOption[]> {
+  const favs = commonFavourites(ctx);
+  return [
+    ...(await searchFoods(ctx)).map(savedOption),
+    ...COMMON_FOODS.map((f) => ({ ...f, favourite: favs.includes(f.ref) })),
+  ];
+}
+
+/** Saved favourites (oldest first), then common ones in the order they were starred. */
+export async function favouriteFoods(ctx: ModuleContext): Promise<FoodOption[]> {
+  const saved = await ctx.db.getAllAsync<Food>(
+    'SELECT * FROM meals_foods WHERE favourite = 1 AND archived = 0 ORDER BY id',
     [],
   );
+  return [...saved.map(savedOption), ...commonFavourites(ctx).map((id) => ({ ...commonFood(id)!, favourite: true }))];
+}
+
+/** Writing outside the "state" namespace makes core re-register the notification buttons. */
+export async function syncNotifyFoods(ctx: ModuleContext) {
+  const next: NotifyFood[] = (await favouriteFoods(ctx)).slice(0, 2).map((f) => ({ id: f.ref, name: f.name }));
   if (JSON.stringify(next) !== JSON.stringify(notifyFoods(ctx))) {
     await ctx.settingsStore.set(MODULE_ID, NOTIFY_FOODS_KEY, next);
   }
@@ -82,6 +119,23 @@ export async function syncNotifyFoods(ctx: ModuleContext) {
 async function foodsChanged(ctx: ModuleContext) {
   await syncNotifyFoods(ctx);
   ctx.progress.changed(MODULE_ID, toDateKey(new Date()));
+}
+
+export async function setFavourite(ctx: ModuleContext, food: Pick<FoodOption, 'ref'>, favourite: boolean) {
+  if (typeof food.ref === 'number') {
+    await ctx.db.runAsync('UPDATE meals_foods SET favourite = ? WHERE id = ?', [favourite ? 1 : 0, food.ref]);
+  } else {
+    const rest = commonFavourites(ctx).filter((id) => id !== food.ref);
+    await ctx.settingsStore.set(MODULE_ID, COMMON_FAVOURITES_KEY, favourite ? [...rest, food.ref] : rest);
+  }
+  await foodsChanged(ctx);
+}
+
+export function foodHistory(ctx: ModuleContext) {
+  return ctx.db.getAllAsync<{ name: string; count: number; last: number }>(
+    'SELECT name, COUNT(*) AS count, MAX(ts) AS last FROM meals_entries GROUP BY name',
+    [],
+  );
 }
 
 export function searchFoods(ctx: ModuleContext, query = ''): Promise<Food[]> {
@@ -162,13 +216,17 @@ export async function addEntry(ctx: ModuleContext, e: NewEntry): Promise<number>
   return r.lastInsertRowId;
 }
 
+/** Logs a snapshot of a saved (number) or common (string) food. Returns the new entry's id. */
 export async function logFood(
   ctx: ModuleContext,
-  foodId: number,
+  ref: number | string,
   opts: Pick<NewEntry, 'servings' | 'meal' | 'source' | 'at'> = {},
-) {
-  const f = await ctx.db.getFirstAsync<Food>('SELECT * FROM meals_foods WHERE id = ? AND archived = 0', [foodId]);
-  if (f) await addEntry(ctx, { name: f.name, protein: f.protein, calories: f.calories, ...opts });
+): Promise<number | undefined> {
+  const f =
+    typeof ref === 'number'
+      ? await ctx.db.getFirstAsync<Food>('SELECT * FROM meals_foods WHERE id = ? AND archived = 0', [ref])
+      : commonFood(ref);
+  if (f) return addEntry(ctx, { name: f.name, protein: f.protein, calories: f.calories, ...opts });
 }
 
 export function getEntry(ctx: ModuleContext, id: number) {

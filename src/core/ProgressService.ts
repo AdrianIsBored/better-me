@@ -19,6 +19,11 @@ export class ProgressService {
     );
   }
 
+  /** The module has no goal that day after all (e.g. "Not today" at the gym): forget it, so it can't break a streak. */
+  async clear(moduleId: string, date: DateKey): Promise<void> {
+    await this.db.runAsync('DELETE FROM daily_progress WHERE module_id = ? AND date = ?', [moduleId, date]);
+  }
+
   async streak(moduleId: string, today: DateKey): Promise<Streak> {
     const rows = await this.db.getAllAsync<{ date: string }>(
       'SELECT date FROM daily_progress WHERE module_id = ? AND met = 1',

@@ -1,10 +1,11 @@
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { useAsync, useRefreshKey } from '@/core/CoreProvider';
 import type { ModuleContext } from '@/core/module';
-import { addDays, formatClock, fromDateKey, toDateKey } from '@/core/time';
+import { addDays, formatClock, fromDateKey } from '@/core/time';
 import { spacing, useTheme } from '@/core/theme';
-import { Card, Group, Icon, Row, Screen, SectionTitle, Txt } from '@/core/ui/primitives';
+import { Card, Group, IconButton, Row, Screen, SectionTitle, Txt } from '@/core/ui/primitives';
+import { useToday } from '@/core/ui/useToday';
 
 import { dailyTotals, deleteWater, entriesFor, targetFor } from './data';
 import { formatMlPlain } from './logic';
@@ -13,7 +14,7 @@ import { WATER_COLOR } from './WaterCard';
 export function WaterHistoryScreen({ ctx }: { ctx: ModuleContext }) {
   const t = useTheme();
   const refresh = useRefreshKey();
-  const today = toDateKey(new Date());
+  const today = useToday();
 
   const data = useAsync(async () => {
     const entries = await entriesFor(ctx, today);
@@ -36,7 +37,7 @@ export function WaterHistoryScreen({ ctx }: { ctx: ModuleContext }) {
       <Card>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
           <Txt variant="headline">Last 7 days</Txt>
-          <Txt variant="caption">🔥 {data.streak.current} day streak · best {data.streak.best}</Txt>
+          <Txt variant="caption">🔥 {data.streak.current}-day streak</Txt>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', height: 120, gap: spacing.sm }}>
           {data.week.map((w) => (
@@ -49,7 +50,7 @@ export function WaterHistoryScreen({ ctx }: { ctx: ModuleContext }) {
                   backgroundColor: w.total >= data.target ? WATER_COLOR : `${WATER_COLOR}66`,
                 }}
               />
-              <Txt variant="caption">{fromDateKey(w.date).toLocaleDateString(undefined, { weekday: 'narrow' })}</Txt>
+              <Txt variant="caption" maxScale={1.3}>{fromDateKey(w.date).toLocaleDateString(undefined, { weekday: 'narrow' })}</Txt>
             </View>
           ))}
         </View>
@@ -67,9 +68,13 @@ export function WaterHistoryScreen({ ctx }: { ctx: ModuleContext }) {
               subtitle={`${formatClock(new Date(e.ts))}${e.source === 'notification' ? ' · from notification' : ''}`}
               last={i === data.entries.length - 1}
               right={
-                <Pressable hitSlop={10} onPress={() => void deleteWater(ctx, e.id)}>
-                  <Icon name="trash" size={17} color={t.danger} />
-                </Pressable>
+                <IconButton
+                  icon="trash"
+                  size={17}
+                  color={t.danger}
+                  accessibilityLabel={`Delete ${formatMlPlain(e.ml)}`}
+                  onPress={() => void deleteWater(ctx, e.id)}
+                />
               }
             />
           ))}

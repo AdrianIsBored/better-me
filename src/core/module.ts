@@ -85,8 +85,10 @@ export interface ModuleDefinition {
   /** Generates this module's Settings screen. */
   settings: SettingField[];
 
-  /** Shown on the Today screen. */
-  TodayCard: ComponentType<TodayCardProps>;
+  /** Shown on the Today screen. Leave out if the module only has its own tab. */
+  TodayCard?: ComponentType<TodayCardProps>;
+  /** The module's own tab. Also needs a route file in src/app/(tabs) and a trigger in its _layout. */
+  page?: ComponentType<{ ctx: ModuleContext }>;
   /** Extra screens, reachable at /m/<id>/<screenKey>. */
   screens?: Record<string, ModuleScreen>;
 

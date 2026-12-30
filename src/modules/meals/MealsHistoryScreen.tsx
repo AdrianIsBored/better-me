@@ -5,11 +5,12 @@ import { Pressable, View } from 'react-native';
 import { useAsync, useRefreshKey } from '@/core/CoreProvider';
 import type { ModuleContext } from '@/core/module';
 import { spacing, useTheme } from '@/core/theme';
-import { addDays, formatClock, fromDateKey, toDateKey } from '@/core/time';
-import { Button, Card, Group, Icon, Row, Screen, SectionTitle, Txt } from '@/core/ui/primitives';
+import { addDays, formatClock, fromDateKey } from '@/core/time';
+import { Button, Card, Group, IconButton, Row, Screen, SectionTitle, Txt } from '@/core/ui/primitives';
+import { useToday } from '@/core/ui/useToday';
 
 import { calorieText, deleteEntry, entriesFor, MODULE_ID, targetFor, totalsFor } from './data';
-import { formatAmount, MEAL_LABEL } from './logic';
+import { formatAmount, formatServings, MEAL_LABEL } from './logic';
 import { MEALS_COLOR } from './MealsCard';
 
 const addParams = { module: MODULE_ID, screen: 'add' };
@@ -17,7 +18,7 @@ const addParams = { module: MODULE_ID, screen: 'add' };
 export function MealsHistoryScreen({ ctx }: { ctx: ModuleContext }) {
   const t = useTheme();
   const refresh = useRefreshKey();
-  const today = toDateKey(new Date());
+  const today = useToday();
   const [picked, setPicked] = useState<string>();
   const selected = picked ?? today;
 
@@ -45,7 +46,7 @@ export function MealsHistoryScreen({ ctx }: { ctx: ModuleContext }) {
       <Card>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
           <Txt variant="headline">Protein, last 7 days</Txt>
-          <Txt variant="caption">🔥 {data.streak.current} day streak · best {data.streak.best}</Txt>
+          <Txt variant="caption">🔥 {data.streak.current}-day streak</Txt>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', height: 120, gap: spacing.sm }}>
           {data.week.map((w) => (
@@ -83,20 +84,20 @@ export function MealsHistoryScreen({ ctx }: { ctx: ModuleContext }) {
           {data.entries.map((e, i) => (
             <Row
               key={e.id}
-              title={e.servings === 1 ? e.name : `${e.name} × ${formatAmount(e.servings)}`}
+              title={e.servings === 1 ? e.name : `${e.name} × ${formatServings(e.servings)}`}
               subtitle={`${MEAL_LABEL[e.meal]} · ${formatClock(new Date(e.ts))} · ${formatAmount(e.protein)} g · ${formatAmount(e.calories)} kcal`}
               last={i === data.entries.length - 1}
               onPress={() =>
                 router.push({ pathname: '/m/[module]/[screen]', params: { ...addParams, entry: String(e.id) } })
               }
               right={
-                <Pressable
-                  accessibilityRole="button"
+                <IconButton
+                  icon="trash"
+                  size={17}
+                  color={t.danger}
                   accessibilityLabel={`Delete ${e.name}`}
-                  hitSlop={10}
-                  onPress={() => void deleteEntry(ctx, e.id)}>
-                  <Icon name="trash" size={17} color={t.danger} />
-                </Pressable>
+                  onPress={() => void deleteEntry(ctx, e.id)}
+                />
               }
             />
           ))}

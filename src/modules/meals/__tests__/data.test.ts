@@ -11,6 +11,8 @@ import {
   archiveFood,
   createFood,
   entriesFor,
+  favouriteFoods,
+  setFavourite,
   logFood,
   mealsMigrations,
   totalsFor,
@@ -79,6 +81,28 @@ describe('meals data', () => {
     await addEntry(ctx, { protein: 5, calories: 50, at: at(14) });
     await undoLast(ctx, day);
     expect(await totalsFor(ctx, day)).toEqual({ protein: 0, calories: 0 });
+  });
+});
+
+describe('common foods', () => {
+  it('logs a snapshot without adding a saved food', async () => {
+    const { ctx } = await setup();
+    await logFood(ctx, 'egg', { servings: 3, at: at(9) });
+    expect((await entriesFor(ctx, day))[0]).toMatchObject({ name: 'Egg', servings: 3, calories: 216 });
+    expect(await ctx.db.getAllAsync('SELECT * FROM meals_foods', [])).toEqual([]);
+  });
+
+  it('can be favourited beside saved foods and logged from a notification', async () => {
+    const { ctx } = await setup();
+    await setFavourite(ctx, { ref: 'egg' }, true);
+    const id = await createFood(ctx, eggs);
+    expect((await favouriteFoods(ctx)).map((f) => f.ref)).toEqual([id, 'egg']);
+    expect(mealsCategories(ctx)[0].actions.map((a) => a.id)).toEqual([`fav_${id}`, 'common_egg', 'snooze']);
+    await onMealsAction(ctx, 'common_egg', { date: day, topic: 'lunch' }, at(10));
+    expect((await entriesFor(ctx, day))[0]).toMatchObject({ name: 'Egg', meal: 'lunch', source: 'notification' });
+    await setFavourite(ctx, { ref: 'egg' }, false);
+    await setFavourite(ctx, { ref: id }, false);
+    expect(mealsCategories(ctx)[0].actions.map((a) => a.id)).toEqual(['snooze']);
   });
 });
 

@@ -33,7 +33,13 @@ function Ready() {
     void SplashScreen.hideAsync();
   }, []);
   return (
-    <Stack screenOptions={{ headerLargeTitle: false, headerBackButtonDisplayMode: 'minimal' }}>
+    <Stack
+      screenOptions={{
+        headerLargeTitle: false,
+        headerBackButtonDisplayMode: 'minimal',
+        // iOS 26 goes back on a swipe anywhere, which would fight the ruler wheels. Swiping from the edge still works.
+        fullScreenGestureEnabled: false,
+      }}>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
     </Stack>
   );

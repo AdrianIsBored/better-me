@@ -7,6 +7,7 @@ It is designed as a **core plus feature modules**: adding "Gym" or "Meals" means
 src/
   app/                    Routes (expo-router). Thin: they render core screens or module screens.
     (tabs)/index.tsx      Today
+    (tabs)/gym, bible     Pages of modules that have their own tab
     (tabs)/settings.tsx   Settings (core settings, module toggles, backup, reminders)
     settings/module/[id]  Auto-generated settings screen for any module
     m/[module]/[screen]   Any module screen, e.g. /m/water/history

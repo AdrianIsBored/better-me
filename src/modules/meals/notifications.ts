@@ -29,7 +29,7 @@ export function mealsCategories(ctx: ModuleContext): NotificationCategoryDef[] {
       actions: [
         // The food id is in the action id, so the button always logs the food it names.
         ...notifyFoods(ctx).map((f) => ({
-          id: `fav_${f.id}`,
+          id: typeof f.id === 'number' ? `fav_${f.id}` : `common_${f.id}`,
           title: `+ ${f.name.length > 24 ? `${f.name.slice(0, 23)}…` : f.name}`,
         })),
         { id: 'snooze', title: `Snooze ${SNOOZE_MIN} min` },
@@ -99,9 +99,10 @@ export async function onMealsAction(
     ctx.requestReschedule('snooze');
     return;
   }
-  const id = /^fav_(\d+)$/.exec(actionId)?.[1];
-  if (!id) return;
+  const saved = /^fav_(\d+)$/.exec(actionId)?.[1];
+  const ref = saved ? Number(saved) : /^common_(.+)$/.exec(actionId)?.[1];
+  if (ref === undefined) return;
   // Tapping today's lunch reminder logs lunch; anything else picks the slot from the time.
   const meal = data.date === toDateKey(now) && MAIN_MEALS.includes(topic as MainMeal) ? (topic as MainMeal) : undefined;
-  await logFood(ctx, Number(id), { meal, source: 'notification', at: now });
+  await logFood(ctx, ref, { meal, source: 'notification', at: now });
 }

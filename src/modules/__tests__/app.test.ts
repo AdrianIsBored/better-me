@@ -5,6 +5,7 @@ import type { NotificationOS } from '@/core/notifications/NotificationScheduler'
 import type { NotificationCandidate, NotificationCategoryDef } from '@/core/notifications/types';
 import { createTestDb } from '@/core/__tests__/sqljsDb';
 import { modules } from '@/modules';
+import { setGymDay, setGymWeekdays } from '@/modules/gym/data';
 
 jest.mock('expo-notifications', () => ({ setNotificationHandler: jest.fn() }));
 
@@ -51,6 +52,7 @@ describe('all modules together', () => {
 
   it('keeps every reminder within the iOS limit without any module being crowded out', async () => {
     const { core, pending } = await bootApp();
+    await setGymWeekdays(core.ctx('gym'), [0, 1, 2, 3, 4, 5, 6]); // the busiest case
     await core.scheduler.refresh();
     const all = [...pending.values()];
     expect(all.length).toBeGreaterThan(0);
@@ -86,6 +88,17 @@ describe('all modules together', () => {
       for (const key of Object.keys(old)) if (old[key] && typeof old[key] === 'object') delete old[key][m.id];
     }
     await expect(restoreBackup(b.db, validateBackup(old, versions), b.core.backupTables())).resolves.toBeDefined();
+  });
+
+  it('keeps the streak when a gym day is switched off again', async () => {
+    const { core, db } = await bootApp();
+    await setGymDay(core.ctx('gym'), '2026-12-30', true);
+    await core.syncProgress();
+    const rows = () => db.getAllAsync("SELECT * FROM daily_progress WHERE module_id = 'gym'", []);
+    expect(await rows()).toHaveLength(1);
+    await setGymDay(core.ctx('gym'), '2026-12-30', false);
+    await core.syncProgress();
+    expect(await rows()).toHaveLength(0);
   });
 
   it('opens the right screen for a notification tap, once', async () => {

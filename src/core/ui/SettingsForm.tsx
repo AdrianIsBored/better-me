@@ -1,10 +1,14 @@
-import { useState } from 'react';
-import { Pressable, Switch, TextInput, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Switch, TextInput, View } from 'react-native';
 
 import { useCore, useRefreshKey } from '../CoreProvider';
 import type { SettingField, SettingValue } from '../settingsSchema';
-import { radius, spacing, useTheme } from '../theme';
+import { spacing, useTheme } from '../theme';
+import { Chip } from './Chip';
+import { textIn } from './contrast';
 import { Group, Row, Txt } from './primitives';
+import { parseSetting } from './settingsInput';
 
 /** Renders a settings namespace from its schema. Used for core and every module. */
 export function SettingsForm({ namespace }: { namespace: string }) {
@@ -22,6 +26,7 @@ export function SettingsForm({ namespace }: { namespace: string }) {
           key={f.key}
           field={f}
           value={values[f.key]}
+          stored={() => core.settings.get(namespace, f.key)}
           last={i === visible.length - 1}
           onChange={(v) => core.settings.set(namespace, f.key, v)}
         />
@@ -33,11 +38,13 @@ export function SettingsForm({ namespace }: { namespace: string }) {
 function Field({
   field,
   value,
+  stored,
   onChange,
   last,
 }: {
   field: SettingField;
   value: SettingValue;
+  stored: () => SettingValue;
   onChange: (v: SettingValue) => void;
   last: boolean;
 }) {
@@ -49,7 +56,7 @@ function Field({
           title={field.label}
           subtitle={field.help}
           last={last}
-          right={<Switch value={value as boolean} onValueChange={onChange} trackColor={{ true: t.accent }} />}
+          right={<Switch accessibilityLabel={field.label} value={value as boolean} onValueChange={onChange} trackColor={{ true: t.accent }} />}
         />
       );
     case 'select':
@@ -58,22 +65,15 @@ function Field({
           <Txt>{field.label}</Txt>
           {field.help ? <Txt variant="caption">{field.help}</Txt> : null}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
-            {field.options.map((o) => {
-              const on = o.value === value;
-              return (
-                <Pressable
-                  key={o.value}
-                  onPress={() => onChange(o.value)}
-                  style={{
-                    paddingHorizontal: spacing.md,
-                    paddingVertical: 7,
-                    borderRadius: radius.pill,
-                    backgroundColor: on ? t.accent : t.track,
-                  }}>
-                  <Txt style={{ color: on ? '#fff' : t.text, fontSize: 14, fontWeight: '500' }}>{o.label}</Txt>
-                </Pressable>
-              );
-            })}
+            {field.options.map((o) => (
+              <Chip
+                key={o.value}
+                label={o.label}
+                accessibilityLabel={`${field.label}: ${o.label}`}
+                selected={o.value === value}
+                onPress={() => onChange(o.value)}
+              />
+            ))}
           </View>
         </View>
       );
@@ -85,7 +85,7 @@ function Field({
           title={field.label}
           subtitle={field.help}
           last={last}
-          right={<InlineInput key={String(value)} field={field} value={value} onCommit={onChange} />}
+          right={<InlineInput key={String(value)} field={field} value={value} stored={stored} onCommit={onChange} />}
         />
       );
   }
@@ -94,54 +94,62 @@ function Field({
 function InlineInput({
   field,
   value,
+  stored,
   onCommit,
 }: {
   field: SettingField;
   value: SettingValue;
+  /** The value saved right now, which may be newer than `value`. */
+  stored: () => SettingValue;
   onCommit: (v: SettingValue) => void;
 }) {
   const t = useTheme();
   const [text, setText] = useState(String(value));
   const [bad, setBad] = useState(false);
+  /** Typed but not saved yet. */
+  const unsaved = useRef<string | null>(null);
 
   const commit = () => {
-    if (field.type === 'number') {
-      const n = Number(text.replace(',', '.'));
-      if (!Number.isFinite(n)) return reject();
-      const clamped = Math.min(field.max ?? Infinity, Math.max(field.min ?? -Infinity, n));
-      setBad(false);
-      onCommit(clamped);
-      setText(String(clamped));
-    } else if (field.type === 'time') {
-      const m = text.trim().match(/^(\d{1,2})[:.]?(\d{2})$/);
-      if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return reject();
-      const v = `${m[1].padStart(2, '0')}:${m[2]}`;
-      setBad(false);
-      onCommit(v);
-      setText(v);
-    } else {
-      onCommit(text);
-    }
+    const typed = unsaved.current;
+    unsaved.current = null;
+    // Nothing typed, or the setting was changed elsewhere meanwhile: the newer value wins.
+    if (typed === null || stored() !== value) return;
+    const parsed = parseSetting(field, typed);
+    setBad(parsed === null);
+    setText(String(parsed ?? value));
+    if (parsed !== null && parsed !== value) onCommit(parsed);
   };
-  const reject = () => {
-    setBad(true);
-    setText(String(value));
-  };
+
+  // Leaving mid-typing (back, another tab) doesn't always end editing first, so save then too.
+  const latest = useRef(commit);
+  useEffect(() => {
+    latest.current = commit;
+  });
+  useFocusEffect(useCallback(() => () => latest.current(), []));
 
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
       <TextInput
+        accessibilityLabel={field.type === 'number' && field.unit ? `${field.label}, ${field.unit}` : field.label}
         value={text}
-        onChangeText={setText}
+        onChangeText={(v) => {
+          unsaved.current = v;
+          setText(v);
+        }}
         onEndEditing={commit}
         returnKeyType="done"
+        // Number pads have no return key; iOS shows this button above them instead.
+        inputAccessoryViewButtonLabel="Done"
+        selectTextOnFocus={field.type !== 'text'}
         keyboardType={field.type === 'number' ? 'decimal-pad' : field.type === 'time' ? 'numbers-and-punctuation' : 'default'}
         placeholder={field.type === 'time' ? 'HH:MM' : undefined}
+        placeholderTextColor={t.textTertiary}
         style={{
           minWidth: 64,
+          minHeight: 44,
           textAlign: 'right',
           fontSize: 16,
-          color: bad ? t.danger : t.accent,
+          color: textIn(bad ? t.danger : t.accent, t),
           fontVariant: ['tabular-nums'],
         }}
       />

@@ -9,6 +9,7 @@ import { ProgressService } from './ProgressService';
 import { ModuleRegistry } from './registry';
 import { ScheduleService } from './schedule/ScheduleService';
 import { coreSettingsSchema, SettingsStore } from './settings';
+import type { Streak } from './streaks';
 import { addDays, atTime, parseTime, toDateKey } from './time';
 
 export const CORE_CATEGORIES: NotificationCategoryDef[] = [
@@ -95,6 +96,8 @@ export class AppCore {
       this.queueProgress();
     });
     this.events.on('backup:imported', () => {
+      // Buttons can name restored foods, so they change with the data.
+      void this.registerCategories();
       replan('import')();
       this.queueProgress();
     });
@@ -237,6 +240,12 @@ export class AppCore {
     return out;
   }
 
+  /** Counts every enabled module that can have a goal, so the streak is the same on rest days and goal days. */
+  overallStreak(today = toDateKey(this.now())): Promise<Streak> {
+    const ids = this.registry.enabledModules().filter((m) => m.dailySummary).map((m) => m.id);
+    return this.progress.overallStreak(ids, today);
+  }
+
   private queueProgress() {
     if (this.progressTimer) clearTimeout(this.progressTimer);
     this.progressTimer = setTimeout(() => {
@@ -251,7 +260,8 @@ export class AppCore {
     const summaries = await this.todaySummaries(today);
     for (const { module, summary } of summaries) await this.progress.record(module.id, today, summary.value, summary.target);
     const ids = summaries.map((s) => s.module.id);
-    const overall = await this.progress.overallStreak(ids, today);
+    for (const m of this.registry.enabledModules()) if (!ids.includes(m.id)) await this.progress.clear(m.id, today);
+    const overall = await this.overallStreak(today);
     const ratio = (s: DailySummary) => (s.target > 0 ? Math.min(1, s.value / s.target) : 0);
     this.onWidgetData({
       date: today,

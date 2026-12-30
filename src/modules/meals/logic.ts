@@ -127,6 +127,62 @@ export function parseAmount(text: string, max: number): number | null {
 
 export const LIMITS = { protein: 500, calories: 10_000, servings: 20 } as const;
 
+/** Anything that can be logged by the serving: a saved food or a bundled one. */
+export interface FoodOption {
+  /** Unique across both sources. */
+  key: string;
+  /** Row id of a saved food, or the id of a common food. */
+  ref: number | string;
+  name: string;
+  keywords: string;
+  category?: string;
+  /** e.g. "1 large egg"; saved foods have none. */
+  serving?: string;
+  /** How much one wheel click changes the servings. */
+  step: number;
+  /** Per serving. */
+  protein: number;
+  calories: number;
+  favourite: boolean;
+}
+
+/** Every typed word must appear in the name or keywords. Favourites, then names starting with the query, then as given. */
+export function searchOptions<T extends FoodOption>(foods: readonly T[], query: string): T[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const words = q.split(/\s+/);
+  const rank = (f: T) => (f.favourite ? 0 : 2) + (f.name.toLowerCase().startsWith(q) ? 0 : 1);
+  const matching = (text: (f: T) => string) =>
+    foods.filter((f) => words.every((w) => text(f).toLowerCase().includes(w)));
+  const direct = matching((f) => `${f.name} ${f.keywords}`);
+  // Categories only as a fallback ("fruit"): otherwise "egg" would list all of "Eggs & dairy".
+  return (direct.length ? direct : matching((f) => f.category ?? ''))
+    .sort((a, b) => rank(a) - rank(b));
+}
+
+/**
+ * The most recently logged foods, then the most often logged ones. History is
+ * matched by name; earlier entries in `foods` win when two share a name.
+ */
+export function recentAndFrequent<T extends FoodOption>(
+  history: readonly { name: string; count: number; last: number }[],
+  foods: readonly T[],
+  recent = 4,
+  total = 8,
+): T[] {
+  const byName = new Map<string, T>();
+  for (const f of foods) if (!byName.has(f.name)) byName.set(f.name, f);
+  const known = history.filter((h) => byName.has(h.name));
+  const newest = [...known].sort((a, b) => b.last - a.last).slice(0, recent);
+  const often = known.filter((h) => !newest.includes(h)).sort((a, b) => b.count - a.count || b.last - a.last);
+  return [...newest, ...often].slice(0, total).map((h) => byName.get(h.name)!);
+}
+
+/** Servings move in quarters, so they keep two decimals. */
+export function formatServings(n: number): string {
+  return String(Math.round(n * 100) / 100);
+}
+
 export function formatAmount(n: number): string {
   return String(Math.round(n * 10) / 10);
 }

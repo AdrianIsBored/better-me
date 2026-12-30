@@ -1,6 +1,6 @@
 import { defineModule } from '@/core/module';
 
-import { BibleCard } from './BibleCard';
+import { BiblePage } from './BiblePage';
 import { BibleReadScreen } from './BibleReadScreen';
 import { BibleStoriesScreen } from './BibleStoriesScreen';
 import { VERSES } from './content/verses';
@@ -27,7 +27,7 @@ export default defineModule({
     { key: 'countInRing', type: 'boolean', label: 'Count reading in the daily ring', default: false },
   ],
 
-  TodayCard: BibleCard,
+  page: BiblePage,
   screens: {
     read: { title: 'Read', component: BibleReadScreen },
     stories: { title: 'Stories', component: BibleStoriesScreen },
