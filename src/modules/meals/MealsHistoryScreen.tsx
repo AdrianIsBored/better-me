@@ -9,9 +9,10 @@ import { addDays, formatClock, fromDateKey } from '@/core/time';
 import { Button, Card, Group, IconButton, Row, Screen, SectionTitle, Txt } from '@/core/ui/primitives';
 import { useToday } from '@/core/ui/useToday';
 
+import { MEALS_COLOR } from './colors';
 import { calorieText, deleteEntry, entriesFor, MODULE_ID, targetFor, totalsFor } from './data';
+import { foodIcon } from './foodIcons';
 import { formatAmount, formatServings, MEAL_LABEL } from './logic';
-import { MEALS_COLOR } from './MealsCard';
 
 const addParams = { module: MODULE_ID, screen: 'add' };
 
@@ -84,11 +85,11 @@ export function MealsHistoryScreen({ ctx }: { ctx: ModuleContext }) {
           {data.entries.map((e, i) => (
             <Row
               key={e.id}
-              title={e.servings === 1 ? e.name : `${e.name} × ${formatServings(e.servings)}`}
+              title={`${foodIcon(e.name)} ${e.name}${e.grams ? `, ${formatServings(e.grams)} g` : e.servings === 1 ? '' : ` × ${formatServings(e.servings)}`}`}
               subtitle={`${MEAL_LABEL[e.meal]} · ${formatClock(new Date(e.ts))} · ${formatAmount(e.protein)} g · ${formatAmount(e.calories)} kcal`}
               last={i === data.entries.length - 1}
               onPress={() =>
-                router.push({ pathname: '/m/[module]/[screen]', params: { ...addParams, entry: String(e.id) } })
+                router.push({ pathname: '/m/[module]/[screen]', params: { module: MODULE_ID, screen: 'edit', entry: String(e.id) } })
               }
               right={
                 <IconButton

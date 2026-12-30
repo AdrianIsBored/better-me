@@ -178,6 +178,7 @@ export function Button({
   disabled,
   style,
   accessibilityLabel,
+  maxScale,
 }: {
   title: string;
   onPress: () => void;
@@ -188,6 +189,8 @@ export function Button({
   style?: StyleProp<ViewStyle>;
   /** Spoken instead of the title. Needed when the title is empty. */
   accessibilityLabel?: string;
+  /** Limits how far large text sizes enlarge it, where space is short. */
+  maxScale?: number;
 }) {
   const t = useTheme();
   const accent = color ?? t.accent;
@@ -204,7 +207,7 @@ export function Button({
       }}
       style={[styles.button, { backgroundColor: bg }, style]}>
       {icon ? <SymbolView name={icon} size={16} tintColor={fg} /> : null}
-      {title ? <Text style={{ color: fg, fontSize: 16, fontWeight: '600', textAlign: 'center', flexShrink: 1 }}>{title}</Text> : null}
+      {title ? <Text maxFontSizeMultiplier={maxScale} style={{ color: fg, fontSize: 16, fontWeight: '600', textAlign: 'center', flexShrink: 1 }}>{title}</Text> : null}
     </Press>
   );
 }

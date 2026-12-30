@@ -138,6 +138,8 @@ export interface FoodOption {
   category?: string;
   /** e.g. "1 large egg"; saved foods have none. */
   serving?: string;
+  /** What one serving weighs. Without it, only servings can be counted. */
+  grams?: number;
   /** How much one wheel click changes the servings. */
   step: number;
   /** Per serving. */
@@ -176,6 +178,14 @@ export function recentAndFrequent<T extends FoodOption>(
   const newest = [...known].sort((a, b) => b.last - a.last).slice(0, recent);
   const often = known.filter((h) => !newest.includes(h)).sort((a, b) => b.count - a.count || b.last - a.last);
   return [...newest, ...often].slice(0, total).map((h) => byName.get(h.name)!);
+}
+
+/** Values for one serving, from a label that may give them per 100 g. Without a weight, 100 g is the serving. */
+export function perServing(v: { protein: number; calories: number; grams: number | null; per100: boolean }) {
+  if (!v.per100) return { protein: v.protein, calories: v.calories, grams: v.grams };
+  const grams = v.grams ?? 100;
+  const scale = (n: number) => Math.round(n * grams) / 100;
+  return { protein: scale(v.protein), calories: scale(v.calories), grams };
 }
 
 /** Servings move in quarters, so they keep two decimals. */

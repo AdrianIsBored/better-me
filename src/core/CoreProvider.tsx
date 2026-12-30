@@ -28,8 +28,13 @@ let screensReady = false;
 
 function openPath(path: string | null) {
   if (!path) return;
-  if (screensReady) router.navigate(path as Href);
-  else pendingPath = path;
+  if (!screensReady) {
+    pendingPath = path;
+    return;
+  }
+  // The tabs are underneath whatever is open; without this they would open again on top of it.
+  if (!path.startsWith('/m/') && router.canDismiss()) router.dismissAll();
+  router.navigate(path as Href);
 }
 
 let singleton: Promise<AppCore> | null = null;

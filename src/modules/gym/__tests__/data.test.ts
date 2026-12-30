@@ -12,6 +12,7 @@ import {
   addTemplate,
   addWorkoutExercise,
   archiveExercise,
+  deleteWorkout,
   finishWorkout,
   gymDaySets,
   gymMigrations,
@@ -147,6 +148,19 @@ describe('gym reminder', () => {
     await addSet(ctx, await addWorkoutExercise(ctx, id, first.id), { weight: 20, reps: 5 }, at(16, 6));
     await finishWorkout(ctx, id, at(16, 10));
     expect(await request(at(16, 11))).toEqual([]);
+  });
+});
+
+describe('starter workouts', () => {
+  it('leave nothing behind when discarded', async () => {
+    const { ctx } = await setup();
+    const id = await startWorkout(ctx, 'Push', at(10));
+    const w = (await workoutDetail(ctx, id))!;
+    expect(w.name).toBe('Push');
+    expect(w.exercises.map((e) => e.name)).toContain('Bench press');
+    await deleteWorkout(ctx, id);
+    expect(await activeWorkout(ctx)).toBeNull();
+    expect(await listRoutines(ctx)).toEqual([]);
   });
 });
 

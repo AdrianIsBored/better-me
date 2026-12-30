@@ -80,7 +80,8 @@ export async function requestMealReminders(ctx: NotificationRequestContext): Pro
         ...text(r, isToday, protein, target),
         priority: r.kind === 'followup' ? Priority.low : Priority.normal,
         categoryId: MEALS_CATEGORY,
-        data: { url: '/', date: day.dateKey, topic: r.topic },
+        // Straight to the food menu, set to the meal it is about.
+        data: { url: r.topic === 'evening' ? '/m/meals/add' : `/m/meals/add?meal=${r.topic}`, date: day.dateKey, topic: r.topic },
       });
     }
   }

@@ -4,11 +4,11 @@ import type { ModuleContext } from '@/core/module';
 import { spacing } from '@/core/theme';
 import { Button, Txt } from '@/core/ui/primitives';
 
-import { addTemplate, startWorkout, type Routine } from './data';
+import { startWorkout, type Routine } from './data';
 import { TEMPLATES } from './exercises';
 import { GYM_COLOR } from './GymCard';
 
-/** Start from one of your routines, a starter template, or empty. */
+/** Pick a routine of yours, a starter one, or nothing. Starting never saves a routine, so discarding leaves no trace. */
 export function StartOptions({
   ctx,
   routines,
@@ -18,29 +18,29 @@ export function StartOptions({
   routines: Routine[];
   onStarted?: () => void;
 }) {
-  const start = (routineId?: number) => void startWorkout(ctx, routineId).then(() => onStarted?.());
+  const start = (from?: number | string) => void startWorkout(ctx, from).then(() => onStarted?.());
+  const starters = TEMPLATES.filter((t) => !routines.some((r) => r.name === t.name));
+  const options = [
+    ...routines.map((r) => ({ key: `r${r.id}`, name: r.name, from: r.id })),
+    ...starters.map((t) => ({ key: t.name, name: t.name, from: t.name })),
+  ];
   return (
     <View style={{ gap: spacing.sm }}>
-      {routines.map((r) => (
-        <Button key={r.id} title={`Start ${r.name}`} color={GYM_COLOR} onPress={() => start(r.id)} />
-      ))}
-      <Button title="Empty workout" kind="soft" color={GYM_COLOR} onPress={() => start()} />
-      {routines.length === 0 ? (
-        <>
-          <Txt variant="caption">Or start from a template (saved to your routines):</Txt>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
-            {TEMPLATES.map((t) => (
-              <Button
-                key={t.name}
-                title={t.name}
-                kind="soft"
-                color={GYM_COLOR}
-                onPress={() => void addTemplate(ctx, t.name).then((id) => start(id ?? undefined))}
-              />
-            ))}
-          </View>
-        </>
-      ) : null}
+      <Txt variant="caption">Start a workout</Txt>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
+        {options.map((o) => (
+          <Button
+            key={o.key}
+            title={o.name}
+            accessibilityLabel={`Start ${o.name}`}
+            kind="soft"
+            color={GYM_COLOR}
+            style={{ flexGrow: 1, minWidth: '30%' }}
+            onPress={() => start(o.from)}
+          />
+        ))}
+      </View>
+      <Button title="Empty workout" kind="plain" color={GYM_COLOR} onPress={() => start()} />
     </View>
   );
 }

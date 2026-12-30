@@ -3,7 +3,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { ActivityIndicator, useColorScheme, View } from 'react-native';
 
-import { CoreProvider } from '@/core/CoreProvider';
+import { CoreProvider, useCore } from '@/core/CoreProvider';
 import { useTheme } from '@/core/theme';
 import { Txt } from '@/core/ui/primitives';
 
@@ -29,6 +29,7 @@ function Boot({ error }: { error?: Error }) {
 }
 
 function Ready() {
+  const core = useCore();
   useEffect(() => {
     void SplashScreen.hideAsync();
   }, []);
@@ -41,6 +42,13 @@ function Ready() {
         fullScreenGestureEnabled: false,
       }}>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen
+        name="m/[module]/[screen]"
+        options={({ route }) => {
+          const p = (route.params ?? {}) as { module?: string; screen?: string };
+          return core.registry.get(p.module ?? '')?.screens?.[p.screen ?? '']?.sheet ? { presentation: 'modal' } : {};
+        }}
+      />
     </Stack>
   );
 }

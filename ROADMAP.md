@@ -38,6 +38,12 @@
 - 105 common foods (USDA SR Legacy values, typical serving weights).
 - Defaults chosen without asking, all changeable: no gym days set, no calorie target, water is logged only on "Log".
 
+### Meals redesign (after 0.3.0, not built yet)
+- Meals card with a protein/calorie dial and a tile per meal; a food menu to pick several foods by item or grams and log
+  them together; repeat an earlier meal; own foods per serving or per 100 g; Undo takes back the whole batch.
+- Meal reminders open the menu for that meal. Starting a starter workout no longer saves a routine.
+- Set the version to 0.4.0 before the next build.
+
 ## Next
 
 - **Stage 2 — finish the widgets**: the app and reminders install and work with Sideloadly, but its free tier signs

@@ -3,6 +3,7 @@ import type { ModuleContext } from '@/core/module';
 import type { DayInfo } from '@/core/schedule/ScheduleService';
 import { toDateKey, type DateKey } from '@/core/time';
 
+import { servingsOf, type BasketItem } from './basket';
 import { COMMON_FOODS, commonFood } from './commonFoods';
 import { defaultSlot, proteinTarget, type FoodOption, type MealOffsets, type MealSlot } from './logic';
 
@@ -35,6 +36,14 @@ export const mealsMigrations: Migration[] = [
       CREATE INDEX meals_entries_date ON meals_entries(date);
     `,
   },
+  {
+    version: 2,
+    name: 'weights',
+    up: `
+      ALTER TABLE meals_foods ADD COLUMN grams REAL;    -- weight of one serving, if known
+      ALTER TABLE meals_entries ADD COLUMN grams REAL;  -- total weight, when logged by weight
+    `,
+  },
 ];
 
 export interface Food {
@@ -44,6 +53,7 @@ export interface Food {
   calories: number;
   favourite: number;
   archived: number;
+  grams: number | null;
 }
 
 export interface Entry {
@@ -56,9 +66,10 @@ export interface Entry {
   protein: number;
   calories: number;
   source: string;
+  grams: number | null;
 }
 
-export type FoodInput = { name: string; protein: number; calories: number; favourite: boolean };
+export type FoodInput = { name: string; protein: number; calories: number; favourite: boolean; grams?: number | null };
 export type Source = 'app' | 'notification';
 
 /** Where notification button titles are cached (categories are built synchronously). */
@@ -83,6 +94,8 @@ export function savedOption(f: Food): FoodOption {
     ref: f.id,
     name: f.name,
     keywords: '',
+    serving: f.grams ? `1 serving (${f.grams} g)` : '1 serving',
+    grams: f.grams ?? undefined,
     step: 0.5,
     protein: f.protein,
     calories: f.calories,
@@ -148,22 +161,24 @@ export function searchFoods(ctx: ModuleContext, query = ''): Promise<Food[]> {
 }
 
 export async function createFood(ctx: ModuleContext, f: FoodInput): Promise<number> {
-  const r = await ctx.db.runAsync('INSERT INTO meals_foods (name, protein, calories, favourite) VALUES (?, ?, ?, ?)', [
+  const r = await ctx.db.runAsync('INSERT INTO meals_foods (name, protein, calories, favourite, grams) VALUES (?, ?, ?, ?, ?)', [
     f.name.trim(),
     f.protein,
     f.calories,
     f.favourite ? 1 : 0,
+    f.grams ?? null,
   ]);
   await foodsChanged(ctx);
   return r.lastInsertRowId;
 }
 
 export async function updateFood(ctx: ModuleContext, id: number, f: FoodInput) {
-  await ctx.db.runAsync('UPDATE meals_foods SET name = ?, protein = ?, calories = ?, favourite = ? WHERE id = ?', [
+  await ctx.db.runAsync('UPDATE meals_foods SET name = ?, protein = ?, calories = ?, favourite = ?, grams = ? WHERE id = ?', [
     f.name.trim(),
     f.protein,
     f.calories,
     f.favourite ? 1 : 0,
+    f.grams ?? null,
     id,
   ]);
   await foodsChanged(ctx);
@@ -229,6 +244,68 @@ export async function logFood(
   if (f) return addEntry(ctx, { name: f.name, protein: f.protein, calories: f.calories, ...opts });
 }
 
+/** Logs everything picked in the menu at once. The shared time makes it one step to undo. */
+export async function logBasket(ctx: ModuleContext, items: readonly BasketItem[], meal: MealSlot, at = new Date()) {
+  if (!items.length) return;
+  const date = toDateKey(at);
+  await ctx.db.runAsync(
+    `INSERT INTO meals_entries (date, ts, meal, name, servings, protein, calories, source, grams)
+     VALUES ${items.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ')}`,
+    items.flatMap((i) => {
+      const n = servingsOf(i);
+      return [date, at.getTime(), meal, i.food.name, n, i.food.protein * n, i.food.calories * n, 'app', i.unit === 'grams' ? i.amount : null];
+    }),
+  );
+  // The foods are saved by now, so a failure here must not look like nothing was logged.
+  await ctx.settings.setState('snooze', null).catch(() => undefined);
+  ctx.progress.changed(MODULE_ID, date);
+}
+
+/** The last time this meal was logged before today, ready to go in the basket again. */
+export async function lastMeal(
+  ctx: ModuleContext,
+  meal: MealSlot,
+  today: DateKey,
+): Promise<{ date: DateKey; items: BasketItem[] } | null> {
+  const entries = await ctx.db.getAllAsync<Entry>(
+    `SELECT * FROM meals_entries WHERE meal = ? AND name <> 'Quick add'
+     AND date = (SELECT MAX(date) FROM meals_entries WHERE meal = ? AND date < ? AND name <> 'Quick add')
+     ORDER BY ts, id`,
+    [meal, meal, today],
+  );
+  if (!entries.length) return null;
+  const foods = await allFoods(ctx);
+  const sums = new Map<string, { name: string; known?: FoodOption; weighed: boolean; servings: number; protein: number; calories: number; grams: number; gramServings: number }>();
+  for (const e of entries) {
+    const known = foods.find((f) => f.name === e.name);
+    const key = known?.key ?? `past:${e.name}`;
+    const sum = sums.get(key) ?? { name: e.name, known, weighed: !!e.grams, servings: 0, protein: 0, calories: 0, grams: 0, gramServings: 0 };
+    sum.servings += e.servings;
+    sum.protein += e.protein;
+    sum.calories += e.calories;
+    const grams = e.grams ?? (known?.grams ? e.servings * known.grams : null);
+    if (grams !== null) {
+      sum.grams += grams;
+      sum.gramServings += e.servings;
+    }
+    sums.set(key, sum);
+  }
+  // As it was eaten, even if the food was edited or removed since.
+  const items = [...sums].map(([key, s]): BasketItem => {
+    const grams = s.gramServings ? s.grams / s.gramServings : undefined;
+    const food: FoodOption = {
+      ...(s.known ?? { ref: '', keywords: '', step: 0.5, favourite: false, serving: '1 serving' }),
+      key,
+      name: s.name,
+      grams,
+      protein: s.protein / s.servings,
+      calories: s.calories / s.servings,
+    };
+    return s.weighed && grams ? { food, unit: 'grams', amount: Math.round(grams * s.servings * 100) / 100 } : { food, unit: 'items', amount: s.servings };
+  });
+  return { date: entries[0].date, items };
+}
+
 export function getEntry(ctx: ModuleContext, id: number) {
   return ctx.db.getFirstAsync<Entry>('SELECT * FROM meals_entries WHERE id = ?', [id]);
 }
@@ -237,14 +314,14 @@ export function getEntry(ctx: ModuleContext, id: number) {
 export async function updateEntry(
   ctx: ModuleContext,
   id: number,
-  patch: Partial<Pick<Entry, 'date' | 'meal' | 'name' | 'servings' | 'protein' | 'calories'>>,
+  patch: Partial<Pick<Entry, 'date' | 'meal' | 'name' | 'servings' | 'protein' | 'calories' | 'grams'>>,
 ) {
   const old = await getEntry(ctx, id);
   if (!old) return;
   const e = { ...old, ...patch };
   await ctx.db.runAsync(
-    'UPDATE meals_entries SET date = ?, meal = ?, name = ?, servings = ?, protein = ?, calories = ? WHERE id = ?',
-    [e.date, e.meal, e.name.trim() || 'Quick add', e.servings, e.protein, e.calories, id],
+    'UPDATE meals_entries SET date = ?, meal = ?, name = ?, servings = ?, protein = ?, calories = ?, grams = ? WHERE id = ?',
+    [e.date, e.meal, e.name.trim() || 'Quick add', e.servings, e.protein, e.calories, e.grams, id],
   );
   ctx.progress.changed(MODULE_ID, e.date);
   if (old.date !== e.date) ctx.progress.changed(MODULE_ID, old.date);
@@ -257,12 +334,14 @@ export async function deleteEntry(ctx: ModuleContext, id: number) {
   ctx.progress.changed(MODULE_ID, row.date);
 }
 
+/** Takes back the last thing logged: one entry, or everything submitted together from the menu. */
 export async function undoLast(ctx: ModuleContext, date: DateKey) {
-  const row = await ctx.db.getFirstAsync<{ id: number }>(
-    'SELECT id FROM meals_entries WHERE date = ? ORDER BY id DESC LIMIT 1',
-    [date],
+  await ctx.db.runAsync(
+    `DELETE FROM meals_entries WHERE date = ?
+     AND ts = (SELECT ts FROM meals_entries WHERE date = ? ORDER BY id DESC LIMIT 1)`,
+    [date, date],
   );
-  if (row) await deleteEntry(ctx, row.id);
+  ctx.progress.changed(MODULE_ID, date);
 }
 
 export function entriesFor(ctx: ModuleContext, date: DateKey): Promise<Entry[]> {
@@ -288,6 +367,12 @@ export function targetFor(ctx: ModuleContext, day: Pick<DayInfo, 'dayTypes'>): n
     dayTypes: day.dayTypes,
     extraOnTrainingG: s.extraOnTrainingG as number,
   });
+}
+
+/** null unless the user switched a target on. */
+export function calorieGoal(ctx: ModuleContext): number | null {
+  const s = ctx.settings.all();
+  return s.useCalorieTarget ? (s.calorieTarget as number) : null;
 }
 
 /** "1450 kcal", or "1450 / 2000 kcal" if the user switched a target on. */

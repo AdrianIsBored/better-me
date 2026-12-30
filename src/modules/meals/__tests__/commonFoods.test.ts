@@ -1,4 +1,4 @@
-import { COMMON_FOODS, commonFood, FOOD_CATEGORIES, SUGGESTED_IDS } from '../commonFoods';
+import { COMMON_FOODS, commonFood, FOOD_CATEGORIES, STARTER_IDS } from '../commonFoods';
 import { formatServings, recentAndFrequent, searchOptions } from '../logic';
 
 describe('common foods', () => {
@@ -21,7 +21,7 @@ describe('common foods', () => {
       expect(FOOD_CATEGORIES).toContain(f.category);
       expect(f.serving).toBeTruthy();
     }
-    expect(SUGGESTED_IDS.every((id) => commonFood(id))).toBe(true);
+    expect(STARTER_IDS.every((id) => commonFood(id))).toBe(true);
     expect(commonFood('egg')).toMatchObject({ protein: 6.3, calories: 72, serving: '1 large egg' });
   });
 });

@@ -23,6 +23,7 @@ export interface CommonFood extends FoodOption {
   ref: string;
   category: FoodCategory;
   serving: string;
+  grams: number;
   fdcId: number;
 }
 
@@ -159,6 +160,7 @@ export const COMMON_FOODS: CommonFood[] = FOOD_CATEGORIES.flatMap((category) =>
     keywords,
     category,
     serving,
+    grams,
     step,
     protein: Math.round(protein100 * grams * 0.1) / 10,
     calories: Math.round((kcal100 * grams) / 100),
@@ -169,5 +171,8 @@ export const COMMON_FOODS: CommonFood[] = FOOD_CATEGORIES.flatMap((category) =>
 
 export const commonFood = (id: string) => COMMON_FOODS.find((f) => f.ref === id);
 
-/** Offered on the Today card until the user has favourites of their own. */
-export const SUGGESTED_IDS = ['egg', 'greek-yogurt-0', 'chicken-breast', 'milk-semi'];
+/** Fill up the menu's first page until the user has a history of their own. */
+export const STARTER_IDS = [
+  'egg', 'chicken-breast', 'rice-white', 'greek-yogurt-0', 'milk-semi', 'bread-wholemeal',
+  'banana', 'tuna', 'oats', 'whey', 'peanut-butter', 'pasta',
+];

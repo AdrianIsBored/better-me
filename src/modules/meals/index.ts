@@ -1,9 +1,11 @@
 import { defineModule } from '@/core/module';
 
+import { MEALS_COLOR } from './colors';
 import { mealsMigrations, MODULE_ID, syncNotifyFoods, targetFor, totalsFor } from './data';
 import { shortProgress } from './logic';
 import { MealsAddScreen } from './MealsAddScreen';
-import { MEALS_COLOR, MealsCard } from './MealsCard';
+import { MealsCard } from './MealsCard';
+import { MealsEditScreen } from './MealsEditScreen';
 import { MealsHistoryScreen } from './MealsHistoryScreen';
 import { mealsCategories, onMealsAction, requestMealReminders } from './notifications';
 import { mealsSettings } from './settings';
@@ -22,7 +24,8 @@ export default defineModule({
 
   TodayCard: MealsCard,
   screens: {
-    add: { title: 'Log food', component: MealsAddScreen },
+    add: { title: 'Add food', component: MealsAddScreen, sheet: true },
+    edit: { title: 'Edit entry', component: MealsEditScreen },
     history: { title: 'Meals & Protein', component: MealsHistoryScreen },
   },
 

@@ -19,7 +19,11 @@ import {
   undoLast,
   updateEntry,
   updateFood,
+  lastMeal,
+  logBasket,
+  allFoods,
 } from '../data';
+import { addFood, basketTotals, setAmount, setUnit } from '../basket';
 import { mealsCategories, onMealsAction, requestMealReminders } from '../notifications';
 import { mealsSettings } from '../settings';
 
@@ -81,6 +85,70 @@ describe('meals data', () => {
     await addEntry(ctx, { protein: 5, calories: 50, at: at(14) });
     await undoLast(ctx, day);
     expect(await totalsFor(ctx, day)).toEqual({ protein: 0, calories: 0 });
+  });
+});
+
+describe('food menu', () => {
+  it('logs everything picked at once, and undoes it as one step', async () => {
+    const { ctx, changed } = await setup();
+    const foods = await allFoods(ctx);
+    const food = (ref: string) => foods.find((f) => f.ref === ref)!;
+    await addEntry(ctx, { protein: 10, calories: 100, meal: 'lunch', at: at(12) });
+    changed.mockClear();
+    const items = setAmount(addFood(addFood([], food('egg')), food('chicken-breast')), food('chicken-breast').key, 150, 'grams');
+    await logBasket(ctx, items, 'lunch', at(13));
+    expect(changed).toHaveBeenCalledTimes(1);
+    const entries = await entriesFor(ctx, day);
+    expect(entries).toHaveLength(3);
+    expect(entries.find((e) => e.name.startsWith('Chicken'))).toMatchObject({ servings: 1.5, grams: 150, meal: 'lunch' });
+    expect(entries.find((e) => e.name === 'Egg')).toMatchObject({ servings: 1, grams: null, calories: 72 });
+    await undoLast(ctx, day);
+    expect(await totalsFor(ctx, day)).toEqual({ protein: 10, calories: 100 });
+  });
+
+  it('repeats the latest earlier meal as it was eaten, joining the same food', async () => {
+    const { ctx } = await setup();
+    const yesterday = (h: number) => new Date(2026, 11, 29, h);
+    const id = await createFood(ctx, { ...eggs, grams: 100 });
+    const mine = (await allFoods(ctx)).find((f) => f.ref === id)!;
+    await logBasket(ctx, setAmount(setUnit(addFood([], mine), mine.key, 'grams'), mine.key, 250, 'grams'), 'dinner', yesterday(19));
+    await logFood(ctx, id, { meal: 'dinner', at: yesterday(20) });
+    await addEntry(ctx, { protein: 5, calories: 50, meal: 'dinner', at: yesterday(21) });
+    await logFood(ctx, 'egg', { meal: 'dinner', at: at(19) });
+    await updateFood(ctx, id, { ...eggs, protein: 1, grams: 100 });
+    const last = await lastMeal(ctx, 'dinner', day);
+    expect(last).toMatchObject({ date: '2026-12-29', items: [{ unit: 'grams', amount: 350, food: { key: mine.key, protein: 12 } }] });
+    expect(last!.items).toHaveLength(1);
+    await archiveFood(ctx, id);
+    expect((await lastMeal(ctx, 'dinner', day))!.items[0]).toMatchObject({ amount: 350, food: { name: 'Eggs', protein: 12 } });
+    expect(await lastMeal(ctx, 'breakfast', day)).toBeNull();
+  });
+
+  it('repeats same-named entries with their real total, and can add more after the weight was removed', async () => {
+    const { ctx } = await setup();
+    const y = (h: number) => new Date(2026, 11, 29, h);
+    await addEntry(ctx, { name: 'Stew', protein: 10, calories: 100, meal: 'dinner', at: y(18) });
+    await addEntry(ctx, { name: 'Stew', protein: 30, calories: 300, meal: 'dinner', at: y(19) });
+    const id = await createFood(ctx, { ...eggs, grams: 50 });
+    const weighed = (await allFoods(ctx)).find((f) => f.ref === id)!;
+    await logBasket(ctx, setUnit(addFood([], weighed), weighed.key, 'grams'), 'dinner', y(20));
+    await updateFood(ctx, id, { ...eggs, grams: null });
+    const { items } = (await lastMeal(ctx, 'dinner', day))!;
+    expect(basketTotals(items)).toEqual({ protein: 52, calories: 550 });
+    const now = (await allFoods(ctx)).find((f) => f.ref === id)!;
+    const more = addFood(items, now);
+    expect(more[1].amount).toBe(100);
+    await logBasket(ctx, more, 'dinner', at(19));
+    expect((await totalsFor(ctx, day)).protein).toBe(64);
+  });
+
+  it('adds weights to a 0.3.0 database without touching what is there', async () => {
+    const db = await createTestDb();
+    await runMigrations(db, 'core', coreMigrations);
+    await runMigrations(db, 'meals', mealsMigrations.slice(0, 1));
+    await db.runAsync("INSERT INTO meals_foods (name, protein, calories) VALUES ('Eggs', 12, 150)", []);
+    await runMigrations(db, 'meals', mealsMigrations);
+    expect(await db.getAllAsync('SELECT name, protein, grams FROM meals_foods', [])).toEqual([{ name: 'Eggs', protein: 12, grams: null }]);
   });
 });
 

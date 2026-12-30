@@ -1,473 +1,271 @@
-import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { AccessibilityInfo, Switch, View } from 'react-native';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { useRef, useState } from 'react';
+import { Alert, Keyboard, ScrollView, useWindowDimensions, View } from 'react-native';
 
 import { useAsync, useRefreshKey } from '@/core/CoreProvider';
 import type { ModuleContext } from '@/core/module';
 import { spacing, useTheme } from '@/core/theme';
+import { addDays, fromDateKey } from '@/core/time';
 import { Chip } from '@/core/ui/Chip';
-import { FloatingBar } from '@/core/ui/FloatingBar';
 import { haptics } from '@/core/ui/haptics';
-import { Button, Card, Group, Icon, Row, SectionTitle, Txt } from '@/core/ui/primitives';
-import { RulerWheel } from '@/core/ui/wheels';
+import { Button, Card, IconButton, Txt } from '@/core/ui/primitives';
+import { useToday } from '@/core/ui/useToday';
 
-import { FOOD_CATEGORIES, type FoodCategory } from './commonFoods';
 import {
-  addEntry,
-  allFoods,
-  archiveFood,
-  createFood,
-  deleteEntry,
-  foodHistory,
-  getEntry,
-  logFood,
-  setFavourite,
-  suggestedSlot,
-  updateEntry,
-  updateFood,
-  type Entry,
-  type FoodInput,
-} from './data';
-import { Field, FormScreen, MealChips } from './forms';
-import {
-  formatAmount,
-  formatServings,
-  LIMITS,
-  parseAmount,
-  recentAndFrequent,
-  searchOptions,
-  type FoodOption,
-  type MealSlot,
-} from './logic';
-import { MEALS_COLOR } from './MealsCard';
+  addFood,
+  addMissing,
+  amountText,
+  basketTotals,
+  removeFood,
+  replaceFood,
+  setAmount,
+  setUnit,
+  type BasketItem,
+} from './basket';
+import { BasketTray } from './BasketTray';
+import { MEALS_COLOR } from './colors';
+import { commonFood, FOOD_CATEGORIES, STARTER_IDS, type FoodCategory } from './commonFoods';
+import { allFoods, foodHistory, lastMeal, logBasket, setFavourite, suggestedSlot } from './data';
+import { FoodForm, type Editing } from './FoodForm';
+import { foodIcon } from './foodIcons';
+import { FoodTile } from './FoodTile';
+import { Field, MealChips } from './forms';
+import { formatAmount, MEAL_LABEL, MEAL_SLOTS, recentAndFrequent, searchOptions, type FoodOption, type MealSlot } from './logic';
 
-/** Log a food or a quick add; with ?entry=<id> it edits that entry instead. */
+type Page = 'usual' | 'mine' | FoodCategory;
+const PAGES: { key: Page; label: string }[] = [
+  { key: 'usual', label: 'Usual' },
+  { key: 'mine', label: 'My foods' },
+  ...FOOD_CATEGORIES.map((c) => ({ key: c, label: c })),
+];
+const USUAL_COUNT = 12;
+
+/** The food menu: tap foods, set how much of each, then log them together. Nothing is logged before that. */
 export function MealsAddScreen({ ctx }: { ctx: ModuleContext }) {
-  const { entry } = useLocalSearchParams<{ entry?: string }>();
-  return entry ? <EditEntry ctx={ctx} id={Number(entry)} /> : <LogFood ctx={ctx} />;
-}
-
-/** Empty counts as 0; returns null if either value is invalid. */
-function amounts(protein: string, calories: string) {
-  const p = protein.trim() ? parseAmount(protein, LIMITS.protein) : 0;
-  const c = calories.trim() ? parseAmount(calories, LIMITS.calories) : 0;
-  return p === null || c === null ? null : { protein: p, calories: c };
-}
-
-const BAD_NUMBERS = `Enter numbers only: protein up to ${LIMITS.protein} g, calories up to ${LIMITS.calories}.`;
-
-const nutrition = (protein: number, calories: number) =>
-  `${formatAmount(protein)} g protein · ${Math.round(calories)} kcal`;
-
-/** How long the Undo bar stays. Entries can always be removed from History. */
-const ADDED_MS = 8000;
-
-interface Editing {
-  /** Set when changing a saved food; unset for a new one or a copy. */
-  id?: number;
-  initial?: FoodInput;
-}
-
-function LogFood({ ctx }: { ctx: ModuleContext }) {
+  const params = useLocalSearchParams<{ meal?: string }>();
+  const t = useTheme();
+  const { width } = useWindowDimensions();
   const refresh = useRefreshKey();
+  const today = useToday();
+  /** Remembers which link it was chosen under: a reminder tapped while the menu is open brings its own meal. */
+  const [choice, setChoice] = useState<{ meal: MealSlot; link?: string }>();
+  const setChosen = (m: MealSlot) => setChoice({ meal: m, link: params.meal });
+  const chosen = choice && choice.link === params.meal ? choice.meal : MEAL_SLOTS.find((m) => m === params.meal);
   const [query, setQuery] = useState('');
-  const [chosen, setChosen] = useState<MealSlot>();
-  /** Which list row has its servings wheel showing. */
-  const [openRow, setOpenRow] = useState<string>();
-  const [category, setCategory] = useState<FoodCategory | null>();
+  const [page, setPage] = useState<Page>('usual');
+  const [items, setItems] = useState<BasketItem[]>([]);
+  const [activeKey, setActiveKey] = useState<string>();
   const [editing, setEditing] = useState<Editing>();
-  const [added, setAdded] = useState<{ id: number; name: string }>();
-  const [quickAdd, setQuickAdd] = useState(false);
+  const submitted = useRef(false);
+  const customs = useRef(0);
 
-  useEffect(() => {
-    if (!added) return;
-    AccessibilityInfo.announceForAccessibility(`Added ${added.name}`);
-    const timer = setTimeout(() => setAdded(undefined), ADDED_MS);
-    return () => clearTimeout(timer);
-  }, [added]);
-
+  const suggested = useAsync(() => suggestedSlot(ctx), [refresh]);
+  const meal = chosen ?? suggested;
   const data = useAsync(async () => {
     const foods = await allFoods(ctx);
-    return { foods, recent: recentAndFrequent(await foodHistory(ctx), foods) };
+    const starters = STARTER_IDS.map((id) => foods.find((f) => f.ref === id) ?? commonFood(id)!);
+    const usual = [...foods.filter((f) => f.favourite), ...recentAndFrequent(await foodHistory(ctx), foods, 6, USUAL_COUNT)];
+    const unique = [...new Map([...usual, ...starters].map((f) => [f.key, f])).values()];
+    return { foods, usual: unique.slice(0, Math.max(USUAL_COUNT, foods.filter((f) => f.favourite).length)) };
   }, [refresh]);
-  const suggested = useAsync(() => suggestedSlot(ctx), [refresh]);
+  const last = useAsync(async () => (meal ? await lastMeal(ctx, meal, today) : null), [meal, today, refresh]);
 
-  if (editing) {
-    return <FoodForm ctx={ctx} {...editing} onDone={() => setEditing(undefined)} />;
-  }
+  const active = items.find((i) => i.food.key === activeKey) ?? items.at(-1);
 
-  const onAdded = (id: number, name: string) => {
-    haptics.success();
-    setAdded({ id, name });
-    setOpenRow(undefined);
+  const pick = (food: FoodOption) => {
+    Keyboard.dismiss();
+    setItems((now) => addFood(now, food));
+    setActiveKey(food.key);
+  };
+  const close = () => {
+    if (!items.length) return router.back();
+    Alert.alert('Leave without adding?', 'The foods you picked won’t be logged.', [
+      { text: 'Keep picking', style: 'cancel' },
+      { text: 'Leave', style: 'destructive', onPress: () => router.back() },
+    ]);
+  };
+  const submit = async () => {
+    if (submitted.current || !meal) return;
+    submitted.current = true;
+    try {
+      await logBasket(ctx, items, meal);
+      haptics.success();
+      router.back();
+    } catch {
+      submitted.current = false;
+      Alert.alert('Couldn’t save', 'Nothing was logged. Please try again.');
+    }
   };
 
-  const foods = data?.foods ?? [];
-  const mine = foods.filter((f) => typeof f.ref === 'number' || f.favourite);
-  // With nothing of their own yet, start on eggs & dairy so there is something to tap.
-  const shown = category === undefined && data && !data.recent.length && !mine.length ? FOOD_CATEGORIES[0] : category;
-  const results = searchOptions(foods, query);
+  const header = (
+    <Stack.Screen
+      options={{
+        // Swiping the sheet away would lose what was picked.
+        gestureEnabled: !items.length && !editing,
+        headerLeft: () => <IconButton icon="xmark" accessibilityLabel="Close" onPress={editing ? () => setEditing(undefined) : close} />,
+      }}
+    />
+  );
 
-  const list = (section: string, items: FoodOption[]) => (
-    <Group>
-      {items.map((f, i) => {
-        const row = `${section}:${f.key}`;
-        const last = i === items.length - 1;
-        return (
-          <View key={f.key}>
-            <Row
-              title={`${f.favourite ? '★ ' : ''}${f.name}`}
-              subtitle={`${f.serving ?? '1 serving'} · ${nutrition(f.protein, f.calories)}`}
-              last={last && openRow !== row}
-              onPress={() => {
-                haptics.tap();
-                setOpenRow(openRow === row ? undefined : row);
-              }}
-              badge={<Icon name={openRow === row ? 'chevron.up' : 'plus.circle.fill'} size={22} color={MEALS_COLOR} />}
-            />
-            {openRow === row ? (
-              <LogPanel
-                ctx={ctx}
-                food={f}
-                meal={chosen}
-                onAdded={onAdded}
-                onEdit={() =>
-                  setEditing({
-                    id: typeof f.ref === 'number' ? f.ref : undefined,
-                    initial: {
-                      name: typeof f.ref === 'number' ? f.name : `${f.name} (${f.serving})`,
-                      protein: f.protein,
-                      calories: f.calories,
-                      favourite: f.favourite,
-                    },
-                  })
-                }
+  if (editing) {
+    return (
+      <View style={{ flex: 1 }}>
+        {header}
+        <FoodForm
+          ctx={ctx}
+          {...editing}
+          onCancel={() => setEditing(undefined)}
+          onRemoved={() => {
+            setItems((now) => removeFood(now, `saved:${editing.id}`));
+            setEditing(undefined);
+          }}
+          onSaved={(values, id) => {
+            const key = id === null ? `custom:${++customs.current}` : `saved:${id}`;
+            const food: FoodOption = { ...values, key, ref: id ?? '' };
+            setItems((now) =>
+              now.some((i) => i.food.key === key)
+                ? replaceFood(now, food)
+                : addFood(now, food),
+            );
+            setActiveKey(key);
+            setEditing(undefined);
+          }}
+        />
+      </View>
+    );
+  }
+
+  const foods = data?.foods ?? [];
+  const searching = query.trim().length > 0;
+  const shown = searching
+    ? searchOptions(foods, query).slice(0, 30)
+    : page === 'usual'
+      ? (data?.usual ?? [])
+      : page === 'mine'
+        ? foods.filter((f) => typeof f.ref === 'number' || f.favourite)
+        : foods.filter((f) => f.category === page);
+
+  const columns = Math.max(3, Math.floor((width - spacing.lg * 2 + spacing.sm) / (112 + spacing.sm)));
+  const tile = Math.floor((width - spacing.lg * 2 - spacing.sm * (columns - 1)) / columns);
+
+  return (
+    <View style={{ flex: 1, backgroundColor: t.background }}>
+      {header}
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingVertical: spacing.md, gap: spacing.md }}
+        contentInsetAdjustmentBehavior="automatic"
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag">
+        <View style={{ paddingHorizontal: spacing.lg, gap: spacing.md }}>
+          <MealChips value={meal} onChange={setChosen} />
+          <View style={{ flexDirection: 'row' }}>
+            <Field label="Search" hideLabel value={query} onChangeText={setQuery} placeholder="Search eggs, rice, chicken…" clearButtonMode="while-editing" />
+          </View>
+        </View>
+
+        {searching ? null : (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingHorizontal: spacing.lg, gap: spacing.sm }}>
+            {PAGES.map((p) => (
+              <Chip key={p.key} label={p.label} color={MEALS_COLOR} selected={p.key === page} onPress={() => setPage(p.key)} />
+            ))}
+          </ScrollView>
+        )}
+
+        <View style={{ paddingHorizontal: spacing.lg, gap: spacing.md }}>
+          {!searching && page === 'usual' && meal && last ? (
+            <Card>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Txt variant="headline">
+                    {last.date === addDays(today, -1)
+                      ? `Yesterday’s ${MEAL_LABEL[meal].toLowerCase()}`
+                      : `${MEAL_LABEL[meal]}, ${fromDateKey(last.date).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}`}
+                  </Txt>
+                  <Txt variant="secondary" numberOfLines={2}>
+                    {last.items.map((i) => `${foodIcon(i.food.name)} ${i.food.name}`).join(', ')} · {basketTotals(last.items).protein} g
+                  </Txt>
+                </View>
+                <Button
+                  title="Repeat"
+                  kind="soft"
+                  color={MEALS_COLOR}
+                  accessibilityLabel={`Pick the same ${MEAL_LABEL[meal].toLowerCase()} again`}
+                  onPress={() => {
+                    setItems((now) => addMissing(now, last.items));
+                    setActiveKey(last.items[0].food.key);
+                  }}
+                />
+              </View>
+            </Card>
+          ) : null}
+
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
+            {shown.map((f) => {
+              const picked = items.find((i) => i.food.key === f.key);
+              return (
+                <FoodTile
+                  key={f.key}
+                  width={tile}
+                  icon={foodIcon(f.name)}
+                  name={f.name}
+                  note={`${Math.round(f.protein)} g protein`}
+                  spoken={`${f.name}, ${f.serving ?? '1 serving'}, ${formatAmount(f.protein)} grams of protein, ${f.calories} calories`}
+                  amount={picked ? amountText(picked) : undefined}
+                  onPress={() => pick(f)}
+                />
+              );
+            })}
+            {data ? (
+              <FoodTile
+                width={tile}
+                icon="✏️"
+                name={searching ? `Add “${query.trim()}”` : 'Your own'}
+                spoken="Add a food of your own"
+                onPress={() => setEditing({ initial: searching ? { name: query.trim() } : undefined })}
               />
             ) : null}
           </View>
-        );
-      })}
-    </Group>
-  );
-
-  return (
-    <View style={{ flex: 1 }}>
-      <FormScreen>
-        <MealChips value={chosen ?? suggested} onChange={setChosen} />
-
-        <View style={{ flexDirection: 'row' }}>
-          <Field label="Search" value={query} onChangeText={setQuery} placeholder="Eggs, rice, my foods…" />
+          {searching && !shown.length ? <Txt variant="secondary">No matching foods. You can add it yourself.</Txt> : null}
+          <Txt variant="caption">Protein is per serving; pick a food to see how much that is. Values are approximate (USDA FoodData Central, typical portions).</Txt>
         </View>
+      </ScrollView>
 
-        <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-          <Button
-            title={quickAdd ? 'Close quick add' : 'Quick add'}
-            kind="soft"
-            color={MEALS_COLOR}
-            style={{ flex: 1 }}
-            onPress={() => setQuickAdd(!quickAdd)}
-          />
-          <Button title="New food" kind="soft" color={MEALS_COLOR} style={{ flex: 1 }} onPress={() => setEditing({})} />
-        </View>
-        {quickAdd ? <QuickAdd ctx={ctx} meal={chosen} onAdded={onAdded} /> : null}
-
-        {query.trim() ? (
-          results.length ? (
-            list('search', results.slice(0, 30))
-          ) : (
-            <Txt variant="secondary">No matching foods.</Txt>
-          )
-        ) : (
-          <>
-            {data?.recent.length ? (
-              <>
-                <SectionTitle>Recent & frequent</SectionTitle>
-                {list('recent', data.recent)}
-              </>
-            ) : null}
-            {mine.length ? (
-              <>
-                <SectionTitle>My foods</SectionTitle>
-                {list('mine', mine)}
-              </>
-            ) : null}
-            <SectionTitle>Common foods</SectionTitle>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
-              {FOOD_CATEGORIES.map((c) => (
-                <Chip
-                  key={c}
-                  label={c}
-                  color={MEALS_COLOR}
-                  selected={c === shown}
-                  onPress={() => setCategory(c === shown ? null : c)}
-                />
-              ))}
-            </View>
-            {shown ? list('category', foods.filter((f) => f.category === shown)) : null}
-          </>
-        )}
-        <Txt variant="caption">Common food values are approximate (USDA FoodData Central, typical portions).</Txt>
-      </FormScreen>
-      {added ? (
-        <FloatingBar key={added.id}>
-          <Txt variant="secondary" numberOfLines={1} style={{ flex: 1 }}>Added {added.name}</Txt>
-          <Button
-            title="Undo"
-            kind="plain"
-            color={MEALS_COLOR}
-            accessibilityLabel={`Undo adding ${added.name}`}
-            onPress={() => {
-              setAdded(undefined);
-              void deleteEntry(ctx, added.id);
-            }}
-          />
-        </FloatingBar>
+      {active && meal ? (
+        <BasketTray
+          items={items}
+          active={active}
+          mealName={MEAL_LABEL[meal].toLowerCase()}
+          onSelect={setActiveKey}
+          onAmount={(amount, unit) => setItems((now) => setAmount(now, active.food.key, amount, unit))}
+          onUnit={(unit) => setItems((now) => setUnit(now, active.food.key, unit))}
+          onRemove={() => setItems((now) => removeFood(now, active.food.key))}
+          onFavourite={
+            active.food.ref === ''
+              ? undefined
+              : () => {
+                  const favourite = !active.food.favourite;
+                  setItems((now) => now.map((i) => (i.food.key === active.food.key ? { ...i, food: { ...i.food, favourite } } : i)));
+                  void setFavourite(ctx, active.food, favourite);
+                }
+          }
+          onEdit={
+            typeof active.food.ref === 'number'
+              ? () => {
+                  // From the list, not the basket: a repeated meal keeps the values it was eaten with.
+                  const f = foods.find((x) => x.key === active.food.key) ?? active.food;
+                  setEditing({ id: f.ref as number, initial: f });
+                }
+              : undefined
+          }
+          onSubmit={() => void submit()}
+        />
       ) : null}
     </View>
-  );
-}
-
-/** The servings wheel with a live preview, shown under the tapped food. */
-function LogPanel({
-  ctx,
-  food,
-  meal,
-  onAdded,
-  onEdit,
-}: {
-  ctx: ModuleContext;
-  food: FoodOption;
-  meal?: MealSlot;
-  onAdded: (id: number, name: string) => void;
-  onEdit: () => void;
-}) {
-  const [servings, setServings] = useState(1);
-  const [busy, setBusy] = useState(false);
-
-  const add = async () => {
-    setBusy(true);
-    const id = await logFood(ctx, food.ref, { servings, meal });
-    if (id !== undefined) onAdded(id, food.name);
-    else setBusy(false);
-  };
-
-  return (
-    <View style={{ padding: spacing.lg, gap: spacing.md }}>
-      <RulerWheel
-        label="Servings"
-        accessibilityLabel={`Servings of ${food.name}`}
-        value={servings}
-        onChange={setServings}
-        min={food.step}
-        max={LIMITS.servings}
-        step={food.step}
-        color={MEALS_COLOR}
-        formatValue={(v) => `${formatServings(v)} ×`}
-      />
-      <Txt variant="headline" style={{ textAlign: 'center', fontVariant: ['tabular-nums'] }}>
-        {nutrition(food.protein * servings, food.calories * servings)}
-      </Txt>
-      <Button title="Add" icon="checkmark" color={MEALS_COLOR} disabled={busy} onPress={() => void add()} />
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        <Button
-          title={food.favourite ? '★ Favourite' : '☆ Favourite'}
-          kind="plain"
-          color={MEALS_COLOR}
-          onPress={() => void setFavourite(ctx, food, !food.favourite)}
-        />
-        <Button
-          title={typeof food.ref === 'number' ? 'Edit' : 'Save edited copy'}
-          kind="plain"
-          color={MEALS_COLOR}
-          onPress={onEdit}
-        />
-      </View>
-    </View>
-  );
-}
-
-/** The wheels stop well short of the typing limits to stay easy to spin. */
-const WHEEL = { protein: { max: 200, step: 1 }, calories: { max: 3000, step: 10 } };
-
-function QuickAdd({ ctx, meal, onAdded }: { ctx: ModuleContext; meal?: MealSlot; onAdded: (id: number, what: string) => void }) {
-  const t = useTheme();
-  const [typing, setTyping] = useState(false);
-  const [name, setName] = useState('');
-  const [protein, setProtein] = useState('');
-  const [calories, setCalories] = useState('');
-  const [error, setError] = useState('');
-
-  const toggle = () => {
-    // The wheels show what was typed, exactly, until one is moved. Only text that isn't a number is dropped.
-    if (typing) {
-      if (parseAmount(protein, LIMITS.protein) === null) setProtein('');
-      if (parseAmount(calories, LIMITS.calories) === null) setCalories('');
-    }
-    setError('');
-    setTyping(!typing);
-  };
-
-  const submit = async () => {
-    const a = amounts(protein, calories);
-    if (!a) return setError(BAD_NUMBERS);
-    if (!a.protein && !a.calories) return setError('Enter protein or calories.');
-    setError('');
-    setName('');
-    setProtein('');
-    setCalories('');
-    const id = await addEntry(ctx, { name, ...a, meal });
-    onAdded(id, name.trim() || 'quick add');
-  };
-
-  return (
-    <Card>
-      <View style={{ flexDirection: 'row' }}>
-        <Field label="Name (optional)" value={name} onChangeText={setName} />
-      </View>
-      {typing ? (
-        <View style={{ flexDirection: 'row', gap: spacing.md }}>
-          <Field label="Protein (g)" numeric value={protein} onChangeText={setProtein} />
-          <Field label="Calories (kcal)" numeric value={calories} onChangeText={setCalories} />
-        </View>
-      ) : (
-        <>
-          <RulerWheel
-            label="Protein"
-            accessibilityLabel="Protein to add"
-            value={parseAmount(protein, LIMITS.protein) ?? 0}
-            onChange={(v) => setProtein(String(v))}
-            {...WHEEL.protein}
-            color={MEALS_COLOR}
-            formatValue={(v) => `${formatAmount(v)} g`}
-          />
-          <RulerWheel
-            label="Calories"
-            accessibilityLabel="Calories to add"
-            value={parseAmount(calories, LIMITS.calories) ?? 0}
-            onChange={(v) => setCalories(String(v))}
-            {...WHEEL.calories}
-            color={MEALS_COLOR}
-            formatValue={(v) => `${formatAmount(v)} kcal`}
-          />
-        </>
-      )}
-      {error ? <Txt variant="caption" color={t.danger}>{error}</Txt> : null}
-      <Button title="Add" color={MEALS_COLOR} onPress={() => void submit()} />
-      <Button title={typing ? 'Use wheels' : 'Type instead'} kind="plain" color={t.textSecondary} onPress={toggle} />
-    </Card>
-  );
-}
-
-function FoodForm({ ctx, id, initial, onDone }: Editing & { ctx: ModuleContext; onDone: () => void }) {
-  const t = useTheme();
-  const [name, setName] = useState(initial?.name ?? '');
-  const [protein, setProtein] = useState(initial ? formatAmount(initial.protein) : '');
-  const [calories, setCalories] = useState(initial ? formatAmount(initial.calories) : '');
-  const [favourite, setFavourite] = useState(!!initial?.favourite);
-  const [error, setError] = useState('');
-
-  const save = async () => {
-    const a = amounts(protein, calories);
-    if (!name.trim()) return setError('Give the food a name.');
-    if (!a) return setError(BAD_NUMBERS);
-    const input = { name, ...a, favourite };
-    if (id !== undefined) await updateFood(ctx, id, input);
-    else await createFood(ctx, input);
-    onDone();
-  };
-
-  return (
-    <FormScreen>
-      <Card>
-        <Txt variant="headline">{id !== undefined ? 'Edit food' : 'New food'}</Txt>
-        <View style={{ flexDirection: 'row' }}>
-          <Field label="Name" value={name} onChangeText={setName} />
-        </View>
-        <View style={{ flexDirection: 'row', gap: spacing.md }}>
-          <Field label="Protein per serving (g)" numeric value={protein} onChangeText={setProtein} />
-          <Field label="Calories per serving" numeric value={calories} onChangeText={setCalories} />
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Txt>Favourite</Txt>
-          <Switch accessibilityLabel="Favourite" value={favourite} onValueChange={setFavourite} trackColor={{ true: MEALS_COLOR }} />
-        </View>
-        {error ? <Txt variant="caption" color={t.danger}>{error}</Txt> : null}
-        <Button title="Save" color={MEALS_COLOR} onPress={() => void save()} />
-        <Button title="Cancel" kind="plain" color={t.textSecondary} onPress={onDone} />
-      </Card>
-      {id !== undefined ? (
-        <Button title="Remove from saved foods" kind="danger" onPress={() => void archiveFood(ctx, id).then(onDone)} />
-      ) : null}
-    </FormScreen>
-  );
-}
-
-function EditEntry({ ctx, id }: { ctx: ModuleContext; id: number }) {
-  const data = useAsync(async () => ({ entry: await getEntry(ctx, id) }), [id]);
-  if (!data?.entry) {
-    return <FormScreen><Txt variant="secondary">{data ? 'Entry not found.' : 'Loading…'}</Txt></FormScreen>;
-  }
-  return <EntryForm key={id} ctx={ctx} entry={data.entry} />;
-}
-
-function EntryForm({ ctx, entry }: { ctx: ModuleContext; entry: Entry }) {
-  const t = useTheme();
-  const [name, setName] = useState(entry.name);
-  const [meal, setMeal] = useState<MealSlot>(entry.meal);
-  const [servings, setServings] = useState(formatServings(entry.servings));
-  const [protein, setProtein] = useState(formatAmount(entry.protein));
-  const [calories, setCalories] = useState(formatAmount(entry.calories));
-  const [error, setError] = useState('');
-
-  // Changing servings rescales the totals from the stored snapshot.
-  const changeServings = (text: string) => {
-    setServings(text);
-    const n = parseAmount(text, LIMITS.servings);
-    if (!n) return;
-    setProtein(formatAmount((entry.protein / entry.servings) * n));
-    setCalories(formatAmount((entry.calories / entry.servings) * n));
-  };
-
-  const save = async () => {
-    const n = parseAmount(servings, LIMITS.servings);
-    const a = amounts(protein, calories);
-    if (!n) return setError(`Servings must be above 0, up to ${LIMITS.servings}.`);
-    if (!a) return setError(BAD_NUMBERS);
-    await updateEntry(ctx, entry.id, { name, meal, servings: n, ...a });
-    router.back();
-  };
-
-  return (
-    <FormScreen>
-      <Card>
-        <Txt variant="headline">Edit entry</Txt>
-        <MealChips value={meal} onChange={setMeal} />
-        <View style={{ flexDirection: 'row', gap: spacing.md }}>
-          <Field label="Name" value={name} onChangeText={setName} />
-        </View>
-        <RulerWheel
-          label="Servings"
-          accessibilityLabel="Servings"
-          value={parseAmount(servings, LIMITS.servings) ?? entry.servings}
-          onChange={(v) => changeServings(formatServings(v))}
-          min={0.25}
-          max={LIMITS.servings}
-          step={0.25}
-          color={MEALS_COLOR}
-          formatValue={(v) => `${formatServings(v)} ×`}
-        />
-        <View style={{ flexDirection: 'row', gap: spacing.md }}>
-          <Field label="Protein (g)" numeric value={protein} onChangeText={setProtein} />
-          <Field label="Calories" numeric value={calories} onChangeText={setCalories} />
-        </View>
-        {error ? <Txt variant="caption" color={t.danger}>{error}</Txt> : null}
-        <Button title="Save" color={MEALS_COLOR} onPress={() => void save()} />
-      </Card>
-      <Button
-        title="Delete entry"
-        kind="danger"
-        onPress={() => void deleteEntry(ctx, entry.id).then(() => router.back())}
-      />
-    </FormScreen>
   );
 }

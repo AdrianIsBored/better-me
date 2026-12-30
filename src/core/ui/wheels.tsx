@@ -42,7 +42,11 @@ export interface DialWheelProps extends WheelBase {
   children?: ReactNode;
 }
 
-export type RulerWheelProps = WheelBase & { label?: string };
+export type RulerWheelProps = WheelBase & {
+  label?: string;
+  /** Leave the value out because the caller shows it. VoiceOver still reads it. */
+  bare?: boolean;
+};
 
 /** VoiceOver: swipe up or down to change the value one click at a time. */
 function adjustable(label: string, spoken: string, nudge: (direction: 1 | -1) => void) {
@@ -200,6 +204,7 @@ export function RulerWheel({
   step,
   color,
   label,
+  bare,
   accessibilityLabel,
   formatValue = String,
 }: RulerWheelProps) {
@@ -281,10 +286,12 @@ export function RulerWheel({
 
   return (
     <View style={styles.ruler} {...adjustable(accessibilityLabel, formatValue(value), nudge)}>
-      <View style={styles.rulerText}>
-        {label ? <Txt variant="caption">{label}</Txt> : null}
-        <Txt variant="title" numberOfLines={1} fit style={{ fontVariant: ['tabular-nums'] }}>{formatValue(value)}</Txt>
-      </View>
+      {bare ? null : (
+        <View style={styles.rulerText}>
+          {label ? <Txt variant="caption">{label}</Txt> : null}
+          <Txt variant="title" numberOfLines={1} fit style={{ fontVariant: ['tabular-nums'] }}>{formatValue(value)}</Txt>
+        </View>
+      )}
       <GestureHandlerRootView style={{ height: RULER_HEIGHT }}>
         <GestureDetector gesture={pan}>
           <View

@@ -40,6 +40,7 @@ That's it for wiring: it now shows on **Today**, in **Settings → Modules** (wi
 | `TodayCard` | Optional: leave it out if the module only has a page. A component receiving `{ ctx, dateKey, refreshKey }`. Re-query in `useAsync(..., [dateKey, refreshKey])`. |
 | `page` | Optional full tab of its own. Also add a file in `src/app/(tabs)/` that renders `ModuleTab`, and a trigger in its `_layout.tsx` (see `gym.tsx`). |
 | `screens` | `{ history: { title, component } }` → reachable at `/m/gym/history` with `router.push({ pathname: '/m/[module]/[screen]', params: { module: 'gym', screen: 'history' } })`. |
+| `screens.*.sheet` | `true` slides the screen up over the page. The screen adds its own close button (see `MealsAddScreen`). |
 | `dailySummary` | Return `{ value, target, unit, short }` to appear in the overall ring, streaks and the widget. Return `null` if there's no daily goal. |
 | `widgetNote` | Return `{ text, caption }` to feed the **Verse of the day** widget. It's asked for the next 7 days, so it must work for future dates. Only the first enabled module that has one is used. |
 | `notifications.request` | Return candidates for `ctx.days` (today + next 3). Give each a **stable, unique key**, e.g. `gym:2026-12-21:workout`. Pick a priority: `Priority.high` only for things that must never be dropped. |

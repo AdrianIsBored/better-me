@@ -260,6 +260,19 @@ export async function createRoutine(ctx: ModuleContext, name: string): Promise<n
   return r.lastInsertRowId;
 }
 
+/** Ids of the named exercises, leaving out any the user has archived. */
+async function exerciseIds(ctx: ModuleContext, names: readonly string[]): Promise<number[]> {
+  const ids: number[] = [];
+  for (const name of names) {
+    const e = await ctx.db.getFirstAsync<{ id: number }>(
+      'SELECT id FROM gym_exercises WHERE name = ? COLLATE NOCASE AND archived = 0',
+      [name],
+    );
+    if (e) ids.push(e.id);
+  }
+  return ids;
+}
+
 /** Copies a starter template into the user's routines (once per name). */
 export async function addTemplate(ctx: ModuleContext, templateName: string): Promise<number | null> {
   const template = TEMPLATES.find((t) => t.name === templateName);
@@ -269,13 +282,7 @@ export async function addTemplate(ctx: ModuleContext, templateName: string): Pro
   ]);
   if (existing) return existing.id;
   const id = await createRoutine(ctx, template.name);
-  for (const name of template.exercises) {
-    const e = await ctx.db.getFirstAsync<{ id: number }>(
-      'SELECT id FROM gym_exercises WHERE name = ? COLLATE NOCASE AND archived = 0',
-      [name],
-    );
-    if (e) await addToRoutine(ctx, id, e.id);
-  }
+  for (const exerciseId of await exerciseIds(ctx, template.exercises)) await addToRoutine(ctx, id, exerciseId);
   return id;
 }
 
@@ -339,19 +346,22 @@ async function workoutDate(ctx: ModuleContext, id: number) {
 }
 
 /** Returns the unfinished workout if there is one, else starts a new one (empty, or from a routine). */
-export async function startWorkout(ctx: ModuleContext, routineId?: number, at = new Date()): Promise<number> {
+/** `from` is one of the user's routines, or the name of a starter template. Neither is changed. */
+export async function startWorkout(ctx: ModuleContext, from?: number | string, at = new Date()): Promise<number> {
   const active = await activeWorkout(ctx);
   if (active) return active.id;
-  const routine = routineId === undefined ? undefined : (await listRoutines(ctx)).find((r) => r.id === routineId);
+  const routine = typeof from === 'number' ? (await listRoutines(ctx)).find((r) => r.id === from) : undefined;
+  const template = typeof from === 'string' ? TEMPLATES.find((t) => t.name === from) : undefined;
   const r = await ctx.db.runAsync(
     // Atomic, so a fast double-tap can't start two.
     `INSERT INTO gym_workouts (date, started_at, name)
      SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM gym_workouts WHERE finished_at IS NULL)`,
-    [toDateKey(at), at.getTime(), routine?.name ?? 'Workout'],
+    [toDateKey(at), at.getTime(), routine?.name ?? template?.name ?? 'Workout'],
   );
   if (r.changes === 0) return (await activeWorkout(ctx))!.id;
   const id = r.lastInsertRowId;
-  for (const e of routine?.exercises ?? []) await addWorkoutExercise(ctx, id, e.exerciseId);
+  const exercises = template ? await exerciseIds(ctx, template.exercises) : (routine?.exercises ?? []).map((e) => e.exerciseId);
+  for (const exerciseId of exercises) await addWorkoutExercise(ctx, id, exerciseId);
   changed(ctx, toDateKey(at));
   return id;
 }

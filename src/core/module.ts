@@ -64,6 +64,8 @@ export interface TodayCardProps {
 export interface ModuleScreen {
   title: string;
   component: ComponentType<{ ctx: ModuleContext }>;
+  /** Slides up over the page instead of being pushed. The screen adds its own close button. */
+  sheet?: boolean;
 }
 
 export interface ModuleDefinition {
